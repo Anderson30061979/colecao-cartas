@@ -4,6 +4,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 export const isLocal = !SUPABASE_URL || !SUPABASE_KEY;
 const LOCAL = 'colecao-teste-v1';
 const COPY = 'colecao-copia-v1';
+const FRIENDS = 'amigos.sql';
 const read = k => { try { return JSON.parse(localStorage.getItem(k)) ?? []; } catch { return []; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const sameVersion = (a, b) => ['card_id', 'language', 'variant', 'condition'].every(k => a[k] === b[k]);
@@ -55,10 +56,10 @@ const local = {
 
 function remote() {
   const db = self.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const check = ({ data, error }) => {
+  const check = ({ data, error }, file = 'etapa3.sql') => {
     if (!error) return data;
     if (error.code === '23505') throw duplicate();
-    if (['42P01', 'PGRST202', 'PGRST205'].includes(error.code)) throw new Error('Falta rodar o arquivo etapa3.sql no Supabase.');
+    if (['42P01', 'PGRST202', 'PGRST205'].includes(error.code)) throw new Error(`Falta rodar o arquivo ${file} no Supabase.`);
     throw new Error(/fetch|network/i.test(error.message) ? 'Sem conexão. Nada foi alterado.' : error.message);
   };
   return {
@@ -76,8 +77,14 @@ function remote() {
           items.push(...page);
           if (page.length < 1000) break;
         }
-        if (!items.length && !check(await db.from('members').select('user_id')).length) {
-          throw Object.assign(new Error('Este login ainda não foi liberado. Rode o arquivo members.sql no Supabase.'), { denied: true });
+        if (!items.length) {
+          const me = await db.rpc('me');
+          const old = me.error?.code === 'PGRST202'; // banco ainda sem amigos.sql
+          const profile = old ? { active: check(await db.from('members').select('user_id')).length > 0 } : check(me);
+          if (!profile?.active) {
+            localStorage.removeItem(COPY);
+            throw Object.assign(new Error(profile && !old ? 'Este acesso está bloqueado. Fale com o administrador.' : 'Este login ainda não foi liberado. Fale com o administrador.'), { denied: true });
+          }
         }
         try { write(COPY, items); } catch { /* sem espaço: segue sem cópia */ }
         return { items, offline: false };
@@ -97,7 +104,14 @@ function remote() {
       check(await db.from('value_history').upsert(row));
       if (prices.length) check(await db.from('prices').upsert(prices));
     },
-    async history() { return check(await db.from('value_history').select('*').order('day', { ascending: false }).limit(400)).reverse(); }
+    async history() { return check(await db.from('value_history').select('*').order('day', { ascending: false }).limit(400)).reverse(); },
+    async me() { return check(await db.rpc('me'), FRIENDS); },
+    async drawNick() { check(await db.rpc('draw_nick'), FRIENDS); },
+    async keepNick() { check(await db.rpc('keep_nick'), FRIENDS); },
+    async friends() { return check(await db.rpc('friends_board'), FRIENDS); },
+    async people() { return check(await db.rpc('admin_people'), FRIENDS); },
+    async release(person, shared) { check(await db.rpc('admin_release', { person, shared }), FRIENDS); },
+    async block(person, blocked) { check(await db.rpc('admin_block', { person, blocked }), FRIENDS); }
   };
 }
 

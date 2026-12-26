@@ -92,3 +92,6 @@ nav a{font-size:14px;padding:18px 2px}
 #list-text{font-size:15px}.send{display:flex;flex-wrap:wrap;gap:8px}.send>*{flex:1 1 140px}.button{display:grid;place-items:center;min-height:44px;border-radius:10px;padding:0 14px;text-decoration:none}.send .primary{flex-basis:100%}
 .done{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:10px}.done article{border:1px solid var(--line);border-radius:14px;padding:14px}.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.pct{font-size:24px;color:var(--link)}.done .meta{margin:6px 0 10px}.done progress{height:10px;border-radius:5px}
 @media(min-width:760px){nav a{padding:12px 20px;font-size:15px}.send .primary{flex-basis:auto}section+.quit{width:auto}}
+.friend{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}.friend h3{margin:0 0 8px;font-size:19px}.friend .worth{display:block;text-align:left;margin:0 0 4px}.friend .found button{grid-template-columns:auto 1fr}.friend .guide+.guide{border-top:1px solid var(--line)}.mail{overflow-wrap:anywhere}.friend .chips{margin-top:10px}
+.mini{display:grid;grid-template-columns:40px 1fr;gap:10px;align-items:center;padding:6px 0}
+@media(max-width:759px){nav a{font-size:clamp(11.5px,3.4vw,14px);padding:18px 0;flex:1 1 auto}}

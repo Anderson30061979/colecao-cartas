@@ -4,7 +4,7 @@ import { loadCatalog, searchCards, plain, cardDetails, guessVariant } from './ca
 import { CONDITIONS, worth, sumWorth, brl, range, signed, parentCheck, PARENT_LIMIT, exchange, rateText } from './value.js';
 
 const KEY = 'troca-v1';
-const FAIR = 0.1; // até 10% de diferença conta como equilibrada
+export const FAIR = 0.1; // até 10% de diferença conta como equilibrada
 const VERSION = ['card_id', 'language', 'variant', 'condition'];
 const same = (a, b) => VERSION.every(k => a[k] === b[k]);
 
@@ -19,6 +19,13 @@ export function addToTrade(side, item) {
   if (old) old.qty++; else draft[side].push(line);
   keep();
 }
+// Começa uma troca nova com este par. O que estava em análise é descartado; o estoque não muda.
+export function startTrade(give, receive) {
+  clearTrade();
+  addToTrade('give', give);
+  addToTrade('receive', receive);
+}
+export function clearTrade() { draft = { give: [], receive: [] }; keep(); }
 export async function receiveCard(card, language) {
   const d = await cardDetails(card.id, card.catalog).catch(() => null);
   addToTrade('receive', toItem(card, language, guessVariant(d)));
@@ -40,7 +47,9 @@ export function compare(give, receive) {
   return { markets, verdict };
 }
 
-const NEAR = 0.25; // acima de 10% e até 25% aparece como "próxima"
+export const NEAR = 0.25; // acima de 10% e até 25% aparece como "próxima"
+// Diferença entre dois valores, de 0 a 1, no mercado em que ela for maior.
+export const valueGap = (a, b) => Math.max(...['eu', 'us'].map(k => Math.abs(a[k] - b[k]) / Math.max(a[k], b[k])));
 // Sugere o que dar para completar a troca. values: id do item -> valor. Compara nos dois mercados e vale o pior.
 // Ordem: marcadas para troca, depois repetidas, depois as de cópia única. Combinações nunca usam cópia única.
 export function suggest(items, values, trade, received, given) {
@@ -49,7 +58,7 @@ export function suggest(items, values, trade, received, given) {
   const copies = new Map();
   for (const i of items) copies.set(i.card_id, (copies.get(i.card_id) ?? 0) + i.quantity);
   for (const l of trade.give) copies.set(l.card_id, (copies.get(l.card_id) ?? 0) - l.qty);
-  const distance = (eu, us) => Math.max(Math.abs(goal.eu - eu) / Math.max(goal.eu, eu), Math.abs(goal.us - us) / Math.max(goal.us, us));
+  const distance = (eu, us) => valueGap(goal, { eu, us });
   const pool = [];
   for (const item of items) {
     const v = values.get(item.id);
@@ -258,13 +267,13 @@ export function tradeView(app) {
     if (!sure) { sure = true; done.textContent = needsParents.length ? 'Confirmo: meus pais autorizaram' : 'Confirmar: atualizar o estoque'; return; }
     done.disabled = true;
     const ok = await app.save(s => s.trade(draft.give, draft.receive, { verdict: last.verdict, markets: last.markets, parents: needsParents }), 'Troca concluída. Estoque atualizado.');
-    if (ok) { draft = { give: [], receive: [] }; keep(); }
+    if (ok) clearTrade();
     draw();
   } });
   // Descarta só a análise; o estoque não é tocado. Aparece no alto e no fim da tela.
   const quit = () => el('button', { className: 'quit', onclick: () => {
-    draft = { give: [], receive: [] };
-    changed();
+    clearTrade();
+    draw();
     app.toast('Troca descartada. O estoque não mudou.');
     scrollTo(0, 0);
   } }, 'Desistir da troca');
