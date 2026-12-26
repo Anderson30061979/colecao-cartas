@@ -86,6 +86,19 @@ function rawPrices(details, rates, { variant }) {
   return { eur: of('EUR'), usd: of('USD'), eur_brl: rates.EUR, usd_brl: rates.USD };
 }
 
+// Acima deste valor por carta, em reais, a troca pede autorização dos pais.
+export const PARENT_LIMIT = 50;
+// Confere o maior valor conhecido da carta: um preço no Brasil digitado baixo não esconde o internacional.
+// Sem nenhum preço, também pede, porque o valor é desconhecido. Devolve 'above', 'unknown' ou null.
+export async function parentCheck(item) {
+  const known = [];
+  if (item.price_br != null) known.push(item.price_br);
+  const v = await worth({ ...item, price_br: null });
+  if (v.high != null) known.push(v.high);
+  if (!known.length) return 'unknown';
+  return Math.max(...known) > PARENT_LIMIT ? 'above' : null;
+}
+
 // Soma uma lista de { value, qty }. As contagens são em cópias.
 export function sumWorth(list) {
   const out = { eu: 0, us: 0, unpriced: 0, failed: 0, gap: 0, single: 0, local: 0 };

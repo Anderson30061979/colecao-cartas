@@ -36,6 +36,9 @@ Na pasta do projeto: `python -m http.server 8000`, e abra http://localhost:8000.
 - Na troca, as sugestões do estoque são cartas com diferença de até 25% nos dois mercados: primeiro as marcadas para troca, depois as repetidas e, por último, as de cópia única. As combinações somam duas ou três cartas, com diferença de até 10%, e só usam sobras ou cartas marcadas.
 - Uma vez por dia de uso, o valor total e o preço de cada carta são gravados, com o câmbio usado.
 
+## Autorização dos pais
+Se alguma carta da troca, de qualquer lado, valer mais de R$ 50, a tela avisa que a troca só pode ser feita com a autorização dos pais e pede essa confirmação ao concluir. Vale o maior preço conhecido da carta, já com o desconto pelo estado; carta sem preço também gera o aviso. É um alerta, não um bloqueio por senha. O limite fica em `PARENT_LIMIT`, no arquivo `value.js`.
+
 ## Limites
 - O preço internacional não separa idioma nem estado. O desconto por estado é uma estimativa e fica em `value.js`.
 - O preço no Brasil é digitado, porque não há fonte oficial gratuita. Quando existe, vale no lugar da estimativa.

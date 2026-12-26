@@ -85,3 +85,4 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:15px}th,td{tex
 @media(max-width:380px){table{font-size:13px}}
 .prices div{padding:6px 0;border-bottom:1px solid var(--line)}.prices div .meta{display:block}.prices b{font-size:20px;white-space:nowrap}
 .ideas .found button{grid-template-columns:auto 1fr}.thumbs{display:flex;gap:4px}.thumbs .pic{width:40px}.ideas .worth{display:block;text-align:left;margin:0}
+.parents{background:#b3172b;color:#fff;border-radius:14px;padding:16px;margin-bottom:12px}.parents p{margin-top:6px}

@@ -1,7 +1,7 @@
 // Comparador de trocas: soma os dois lados em cada mercado e só então compara.
 import { el, picture, options, count, LANGS, VARIANTS, toItem } from './ui.js';
 import { loadCatalog, searchCards, plain, cardDetails, guessVariant } from './catalog.js';
-import { CONDITIONS, worth, sumWorth, brl, range, signed, exchange, rateText } from './value.js';
+import { CONDITIONS, worth, sumWorth, brl, range, signed, parentCheck, PARENT_LIMIT, exchange, rateText } from './value.js';
 
 const KEY = 'troca-v1';
 const FAIR = 0.1; // até 10% de diferença conta como equilibrada
@@ -86,6 +86,8 @@ export function suggest(items, values, trade, received, given) {
 export function tradeView(app) {
   const summary = el('section', { className: 'verdict', ariaLive: 'polite' });
   const effects = el('div');
+  const parents = el('div', { role: 'alert' });
+  let needsParents = [];
   const ideas = el('div', { className: 'ideas' });
   const lists = { give: el('div'), receive: el('div') };
   let turn = 0;
@@ -100,6 +102,8 @@ export function tradeView(app) {
     done.disabled = true;
     if (!all.length) {
       last = null;
+      needsParents = [];
+      parents.replaceChildren();
       ideas.replaceChildren();
       effects.replaceChildren();
       summary.className = 'verdict';
@@ -107,8 +111,15 @@ export function tradeView(app) {
       return;
     }
     if (!last) summary.replaceChildren(el('p', {}, 'Buscando preços...'));
-    const [rates, values] = await Promise.all([exchange(), Promise.all(all.map(worth))]);
+    const [rates, values, checks] = await Promise.all([exchange(), Promise.all(all.map(worth)), Promise.all(all.map(parentCheck))]);
     if (mine !== turn) return;
+    needsParents = all.map((l, i) => ({ card: `${l.name} ${l.local_id}`, reason: checks[i] })).filter(x => x.reason);
+    const cards = reason => [...new Set(needsParents.filter(x => x.reason === reason).map(x => x.card))].join(', ');
+    parents.replaceChildren(needsParents.length ? el('div', { className: 'parents' },
+      el('h2', {}, 'Só com autorização dos pais'),
+      el('p', {}, 'Esta troca só pode ser feita com a autorização dos pais.'),
+      cards('above') ? el('p', {}, `Acima de ${brl(PARENT_LIMIT)}: ${cards('above')}.`) : '',
+      cards('unknown') ? el('p', {}, `Valor desconhecido: ${cards('unknown')}.`) : '') : '');
     all.forEach((line, i) => {
       const slot = lists[i < draft.give.length ? 'give' : 'receive'].querySelectorAll('.price')[i < draft.give.length ? i : i - draft.give.length];
       if (slot) slot.textContent = values[i].failed ? 'Preço indisponível' : values[i].none ? 'Sem preço' : range({ low: values[i].low * line.qty, high: values[i].high * line.qty });
@@ -178,7 +189,7 @@ export function tradeView(app) {
       el('span', {}, el('b', {}, list.map(p => `${p.item.name} ${p.item.local_id}`).join(' + ')),
         el('span', { className: 'meta' }, sub),
         el('span', { className: 'worth' }, range({ low: Math.min(sumOf(list, 'eu'), sumOf(list, 'us')), high: Math.max(sumOf(list, 'eu'), sumOf(list, 'us')) })),
-        el('span', { className: 'meta' }, off <= FAIR ? 'Valor equilibrado' : `Diferença de até ${Math.ceil(off * 100)}%${side(list)}`)));
+        el('span', { className: 'meta' }, (list.some(p => p.v.high > PARENT_LIMIT) ? 'Pede autorização dos pais. ' : '') + (off <= FAIR ? 'Valor equilibrado' : `Diferença de até ${Math.ceil(off * 100)}%${side(list)}`))));
     ideas.replaceChildren(title,
       singles.length ? el('div', { className: 'found' }, singles.map(p => button([p], p.off, `${p.item.set_name}, ${p.item.condition}, ${why(p)}`))) : '',
       combos.length ? el('div', {}, el('h3', {}, 'Combinações que somam o valor'), el('div', { className: 'found' }, combos.map(c => button(c.list, c.off, c.list.map(why).filter((x, i, a) => a.indexOf(x) === i).join(' e '))))) : '',
@@ -244,9 +255,9 @@ export function tradeView(app) {
 
   let sure = false;
   const done = el('button', { className: 'primary', disabled: true, onclick: async () => {
-    if (!sure) { sure = true; done.textContent = 'Confirmar: atualizar o estoque'; return; }
+    if (!sure) { sure = true; done.textContent = needsParents.length ? 'Confirmo: meus pais autorizaram' : 'Confirmar: atualizar o estoque'; return; }
     done.disabled = true;
-    const ok = await app.save(s => s.trade(draft.give, draft.receive, { verdict: last.verdict, markets: last.markets }), 'Troca concluída. Estoque atualizado.');
+    const ok = await app.save(s => s.trade(draft.give, draft.receive, { verdict: last.verdict, markets: last.markets, parents: needsParents }), 'Troca concluída. Estoque atualizado.');
     if (ok) { draft = { give: [], receive: [] }; keep(); }
     draw();
   } });
@@ -261,7 +272,7 @@ export function tradeView(app) {
   }
   draw();
   return [
-    summary,
+    parents, summary,
     el('div', { className: 'sides' },
       el('section', { id: 'receive' }, el('h2', {}, 'Vocês recebem'), lists.receive, finder('receive'),
         el('button', { style: 'margin-top:10px', onclick: () => { location.hash = 'foto'; } }, 'Identificar por foto')),
