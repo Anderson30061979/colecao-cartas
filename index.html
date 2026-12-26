@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Coleção de cartas</title>
+<meta name="theme-color" content="#1b3f94">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Coleção de cartas</h1>
+  <button id="signout" class="ghost" hidden>Sair</button>
+</header>
+<p id="notice" class="notice" role="status" hidden></p>
+<form id="login" hidden>
+  <h2>Entrar</h2>
+  <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
+  <label>Senha<input id="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary">Entrar</button>
+</form>
+<main id="view" hidden></main>
+<nav id="tabs" hidden>
+  <a href="#colecao">Coleção</a>
+  <a href="#foto">Foto</a>
+  <a href="#adicionar">Adicionar</a>
+  <a href="#troca">Troca</a>
+</nav>
+<dialog id="card" aria-label="Detalhes da carta"></dialog>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
+<script src="vendor/supabase.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

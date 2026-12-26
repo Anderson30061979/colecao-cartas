@@ -1,0 +1,123 @@
+// Catálogo de cartas e preços de referência: https://tcgdex.dev (gratuito, sem chave).
+const API = 'https://api.tcgdex.net/v2/';
+const DAY = 864e5;
+const memory = new Map();
+
+async function getJson(path, maxAge = 0) {
+  const url = API + path;
+  const cache = 'caches' in self ? await caches.open('catalogo-v1').catch(() => null) : null;
+  const stored = await cache?.match(url);
+  const age = stored ? Date.now() - Number(stored.headers.get('x-saved')) : Infinity;
+  if (age < maxAge) return stored.json();
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    if (maxAge) await cache?.put(url, new Response(text, { headers: { 'x-saved': String(Date.now()) } })).catch(() => {});
+    return JSON.parse(text);
+  } catch (e) {
+    if (stored) return stored.json(); // sem internet: usa a última cópia
+    throw e;
+  }
+}
+
+export const setIdOf = id => id.slice(0, id.lastIndexOf('-'));
+export const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const numberKey = s => String(s).replace(/^0+(?=\d)/, '').toLowerCase();
+const byNumber = (a, b) => a.localId.localeCompare(b.localId, 'pt', { numeric: true });
+
+// Devolve { sets, cards } de um idioma. Em português, o que falta é completado com o cadastro em inglês.
+export function loadCatalog(lang) {
+  if (!memory.has(lang)) {
+    memory.set(lang, build(lang).catch(e => { memory.delete(lang); throw e; }));
+  }
+  return memory.get(lang);
+}
+
+async function build(lang) {
+  const base = lang === 'ja' ? 'ja' : 'en';
+  const [cards, sets, digital, own, ownSets] = await Promise.all([
+    getJson(base + '/cards', DAY),
+    getJson(base + '/sets', DAY),
+    base === 'en' ? getJson('en/series/tcgp', DAY) : { sets: [] },
+    lang === 'pt' ? getJson('pt/cards', DAY) : [],
+    lang === 'pt' ? getJson('pt/sets', DAY) : []
+  ]);
+  const skip = new Set(digital.sets.map(s => s.id)); // o jogo digital Pocket não tem cartas físicas
+  const translated = new Map(own.map(c => [c.id, c]));
+  const setNames = new Map(ownSets.map(s => [s.id, s.name]));
+  const groups = new Map();
+  const all = [];
+  for (const c of cards) {
+    const setId = setIdOf(c.id);
+    if (skip.has(setId)) continue;
+    const t = translated.get(c.id);
+    const card = {
+      id: c.id, localId: String(c.localId), setId,
+      name: t?.name ?? c.name,
+      image: t?.image ?? c.image ?? null,
+      catalog: lang === 'pt' && !t ? 'en' : lang,
+      names: [...new Set([c.name, t?.name ?? c.name].map(plain))]
+    };
+    card.key = card.names.join(' ');
+    all.push(card);
+    if (!groups.has(setId)) groups.set(setId, []);
+    groups.get(setId).push(card);
+  }
+  const list = sets.filter(s => groups.has(s.id)).map(s => ({
+    id: s.id, name: setNames.get(s.id) ?? s.name, key: plain(s.name + ' ' + (setNames.get(s.id) ?? '') + ' ' + s.id),
+    official: s.cardCount.official, cards: groups.get(s.id).sort(byNumber)
+  }));
+  if (lang === 'ja') list.sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }));
+  else list.reverse(); // a API lista da mais antiga para a mais nova
+  const setOf = new Map(list.map(s => [s.id, s]));
+  for (const c of all) { c.setName = setOf.get(c.setId)?.name ?? c.setId; c.official = setOf.get(c.setId)?.official; }
+  return { sets: list, cards: all };
+}
+
+// "pikachu 25", "pikachu 025/128" ou só "025"
+export function searchCards(cards, text, limit = 60) {
+  const words = plain(text).trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  let number = null;
+  const last = words.at(-1).split('/')[0];
+  if (/^[a-z]{0,4}\d+[a-z]?$/.test(last)) { number = numberKey(last); words.pop(); }
+  const found = [];
+  for (let i = cards.length - 1; i >= 0 && found.length < limit; i--) {
+    const c = cards[i];
+    if (number !== null && numberKey(c.localId) !== number) continue;
+    if (words.every(w => c.key.includes(w))) found.push(c);
+  }
+  return found;
+}
+
+const details = new Map();
+export function cardDetails(id, lang) {
+  const key = lang + '/' + id;
+  if (!details.has(key)) details.set(key, getJson(`${lang}/cards/${encodeURIComponent(id)}`, DAY / 4).catch(e => { details.delete(key); throw e; }));
+  return details.get(key);
+}
+export const imageUrl = (base, size = 'low') => (base ? `${base}/${size}.webp` : null);
+
+// Acabamento mais provável. Os preços da TCGplayer são mais fiéis que o campo "variants".
+export function guessVariant(details) {
+  const sold = Object.keys(details?.pricing?.tcgplayer ?? {}).map(k => k.toLowerCase());
+  if (sold.some(k => k === 'normal' || k === 'unlimited')) return 'normal';
+  if (sold.some(k => k.includes('holofoil') && !k.includes('reverse') && !k.startsWith('1st'))) return 'holo';
+  const v = details?.variants ?? {};
+  return v.normal ? 'normal' : v.holo ? 'holo' : v.reverse ? 'reverse' : 'normal';
+}
+
+export function referencePrices(details, variant) {
+  const cm = details?.pricing?.cardmarket;
+  const tp = details?.pricing?.tcgplayer;
+  const out = [];
+  // Nas cartas que têm versão comum, os campos "-holo" da Cardmarket são o preço da reverse holo.
+  const euro = variant === 'reverse' && details.variants?.normal && cm?.['trend-holo'] ? cm['trend-holo'] : cm?.trend;
+  if (euro) out.push({ market: 'Cardmarket (Europa)', currency: 'EUR', value: euro, date: cm.updated });
+  const labels = { normal: 'normal', unlimited: 'normal', holofoil: 'holo', 'unlimited-holofoil': 'holo', 'reverse-holofoil': 'reverse', '1st-edition': 'first', '1st-edition-holofoil': 'first' };
+  for (const [k, v] of Object.entries(tp ?? {})) {
+    if (v?.marketPrice) out.push({ market: `TCGplayer (EUA), ${labels[k] ?? k}`, currency: 'USD', value: v.marketPrice, variant: labels[k], date: tp.updated });
+  }
+  return out;
+}
