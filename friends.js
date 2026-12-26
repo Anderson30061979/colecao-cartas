@@ -1,4 +1,4 @@
-// Amigos: apelido de treinador, trocas possíveis e, para o administrador, os acessos.
+// Amigos: apelido de treinador, trocas possíveis e troca de senha.
 import { el, picture, count, total, toItem, LANGS } from './ui.js';
 import { loadCatalog } from './catalog.js';
 import { worthAll, range, PARENT_LIMIT } from './value.js';
@@ -46,7 +46,6 @@ const words = c => [c.set_name, `nº ${c.local_id}`, LANGS[c.language].toLowerCa
 export function friendsView(app) {
   const mine = el('section', { className: 'maker' }, el('p', {}, 'Carregando...'));
   const board = el('div');
-  const people = el('div');
   // Executa uma ação com o botão travado e recarrega a parte da tela que mudou.
   const doing = (action, after) => async e => {
     e.target.disabled = true;
@@ -57,14 +56,13 @@ export function friendsView(app) {
     return [el('p', { className: 'empty' }, app.local ? 'No modo de teste não há amigos: esta tela precisa do banco de dados e do login.' : 'Sem conexão. Abra de novo quando houver internet.')];
   }
   load();
-  return [mine, board, people];
+  return [mine, board, passwordForm()];
 
   async function load() {
     let me;
     try { me = await app.store.me(); } catch (e) { return mine.replaceChildren(el('p', {}, e.message), el('button', { onclick: load }, 'Tentar de novo')); }
     drawMe(me);
     loadBoard();
-    if (me.admin) loadPeople();
   }
 
   function drawMe(me) {
@@ -75,6 +73,22 @@ export function friendsView(app) {
       me.locked ? '' : el('div', { className: 'send' },
         el('button', { onclick: doing(() => app.store.drawNick(), load) }, 'Sortear outro'),
         el('button', { className: 'primary', onclick: doing(() => app.store.keepNick(), load) }, 'Ficar com este')));
+  }
+
+  function passwordForm() {
+    const field = (text, auto) => {
+      const input = el('input', { type: 'password', autocomplete: auto, required: true, minLength: auto === 'new-password' ? 8 : 0 });
+      return { input, label: el('label', {}, text, input) };
+    };
+    const old = field('Senha atual', 'current-password'), next = field('Senha nova, com 8 caracteres ou mais', 'new-password');
+    return el('details', { className: 'guide', style: 'margin-top:24px' }, el('summary', {}, 'Trocar a minha senha'),
+      el('form', { className: 'maker', onsubmit: async e => {
+        e.preventDefault();
+        const button = e.target.querySelector('button');
+        button.disabled = true;
+        try { await app.store.changePassword(old.input.value, next.input.value); e.target.reset(); app.toast('Senha trocada.'); } catch (err) { app.toast(err.message); }
+        button.disabled = false;
+      } }, old.label, next.label, el('button', { className: 'primary' }, 'Trocar senha')));
   }
 
   async function loadBoard() {
@@ -123,28 +137,5 @@ export function friendsView(app) {
           el('span', { className: 'meta' }, (p.parents ? 'Pede autorização dos pais. ' : '') + (p.off <= FAIR ? 'Valor equilibrado' : `Diferença de até ${Math.ceil(p.off * 100)}%`)))))),
       found.length > limit ? el('button', { style: 'margin-top:8px', onclick: () => draw(found.length) }, `Ver mais ${found.length - limit}`) : '');
     draw(5);
-  }
-
-  async function loadPeople() {
-    const title = el('h2', { style: 'margin:28px 0 10px' }, 'Acessos');
-    let list;
-    try { list = await app.store.people(); } catch (e) { return people.replaceChildren(title, el('p', {}, e.message)); }
-    const state = p => p.admin ? 'Administrador' : !p.released ? 'Aguardando liberação' : !p.active ? 'Bloqueado' : p.shared ? 'Usa o mesmo estoque que você' : 'Amigo, com estoque próprio';
-    people.replaceChildren(title,
-      el('p', { className: 'meta' }, 'Só você, como administrador, vê esta parte. Crie o login no Supabase, em Authentication > Users, e libere aqui.'),
-      ...list.map(p => el('article', { className: 'friend' },
-        el('b', { className: 'mail' }, p.email), el('p', { className: 'meta' }, state(p) + (p.nick ? `. ${p.icon} ${p.nick}` : '')),
-        p.admin ? '' : el('div', { className: 'chips' }, p.released
-          ? el('button', { className: p.active ? 'danger' : '', onclick: doing(() => app.store.block(p.id, p.active), async () => { await loadPeople(); loadBoard(); }) }, p.active ? 'Bloquear' : 'Desbloquear')
-          : [el('button', { onclick: doing(() => app.store.release(p.id, false), async () => { await loadPeople(); loadBoard(); }) }, 'Liberar com estoque próprio'),
-            confirmShared(p)]))));
-  }
-  // Compartilhar dá poder de alterar o estoque: pede um segundo toque.
-  function confirmShared(p) {
-    let sure = false;
-    return el('button', { onclick: e => {
-      if (!sure) { sure = true; e.target.textContent = 'Confirmar: poderá alterar o seu estoque'; return; }
-      doing(() => app.store.release(p.id, true), loadPeople)(e);
-    } }, 'Liberar no meu estoque');
   }
 }

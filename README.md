@@ -14,9 +14,9 @@ Aplicativo web para celular e computador: estoque da coleção, busca no catálo
 ### 1. Banco de dados (Supabase)
 1. Crie uma conta em https://supabase.com e um projeto novo. Escolha a região de São Paulo.
 2. Em **SQL Editor**, cole e rode o conteúdo de `supabase/schema.sql` e, depois, o de `supabase/etapa3.sql`.
-3. Em **Authentication**, nas opções de login, desative a criação de contas por novos usuários.
-4. Em **Authentication > Users**, crie só o seu login, com e-mail e senha.
-5. De volta ao **SQL Editor**, rode `supabase/members.sql` e, depois, `supabase/amigos.sql`. O resultado mostra o seu e-mail como administrador: confira. Cada arquivo roda uma única vez.
+3. Em **Authentication > Users**, crie só o seu login, com e-mail e senha.
+4. De volta ao **SQL Editor**, rode `supabase/members.sql`, `supabase/amigos.sql` e `supabase/cadastro.sql`, nesta ordem. O resultado de `amigos.sql` mostra o seu e-mail como administrador: confira. Cada arquivo roda uma única vez.
+5. Em **Authentication > Sign In / Providers**, ligue **Allow new users to sign up** e, no provedor **Email**, desligue **Confirm email**. O e-mail embutido do Supabase só entrega para a equipe do projeto, então a confirmação travaria o cadastro. Quem protege os dados é a aprovação.
 6. Nas configurações do projeto, em **API Keys**, copie o endereço do projeto e a chave **publishable** para `config.js`. Nunca use a chave **secret** nem a **service_role**.
 
 ### 2. Site (GitHub Pages)
@@ -42,7 +42,9 @@ A aba Listas mostra o percentual de cada coleção iniciada e gera as listas de 
 As promocionais dos produtos de 30 anos têm numeração própria (MEP 094 a 110) e aparecem como uma coleção à parte.
 
 ## Amigos
-- **Liberar alguém:** em **Authentication > Users**, no Supabase, crie o login com a opção de confirmar o e-mail automaticamente. Depois, no aplicativo, abra **Amigos > Acessos** e escolha "Liberar com estoque próprio". "Liberar no meu estoque" serve para um segundo login da mesma casa, que pode alterar as mesmas cartas.
+- **Convidar:** na aba **Aprovar**, que só o administrador vê, envie o link. O responsável cria a própria senha e o pedido aparece na mesma aba quando você abre o aplicativo. Não há aviso automático.
+- **Aprovar:** confirme com a pessoa que o pedido é dela, porque o e-mail não é verificado. "Aprovar" cria um estoque próprio e vazio. "É da minha casa" serve para um segundo login da família, que pode alterar as mesmas cartas. Sem aprovação, a conta não vê nem grava nada.
+- **Senha esquecida:** não há recuperação por e-mail. No **SQL Editor**, troque os dois textos e rode: `update auth.users set encrypted_password = extensions.crypt('SENHA-NOVA', extensions.gen_salt('bf')) where email = 'E-MAIL';`. Depois, a pessoa troca a senha na aba Amigos.
 - **Bloquear:** na mesma tela. A pessoa perde o acesso na hora, some para os amigos, e o estoque dela é mantido.
 - **O que um amigo vê do outro:** o apelido, as repetidas (com idioma, acabamento e estado) e quais das próprias repetidas faltam para o outro. Não vê valor da coleção, preços digitados, observações nem e-mail. Quem administra o projeto no Supabase consegue ver todos os dados por lá.
 - **Apelido:** é sorteado de uma lista fixa de palavras, nunca é nome de pessoa e não muda depois de escolhido.

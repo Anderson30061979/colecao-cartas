@@ -5,6 +5,7 @@ export const isLocal = !SUPABASE_URL || !SUPABASE_KEY;
 const LOCAL = 'colecao-teste-v1';
 const COPY = 'colecao-copia-v1';
 const FRIENDS = 'amigos.sql';
+const SIGNUP = 'cadastro.sql';
 const read = k => { try { return JSON.parse(localStorage.getItem(k)) ?? []; } catch { return []; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const sameVersion = (a, b) => ['card_id', 'language', 'variant', 'condition'].every(k => a[k] === b[k]);
@@ -68,6 +69,27 @@ function remote() {
       const { error } = await db.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.code === 'invalid_credentials' ? 'E-mail ou senha incorretos.' : error.message);
     },
+    // Cria a conta. Ela não dá acesso a nada até o administrador aprovar.
+    async signUp(email, password, who) {
+      const { data, error } = await db.auth.signUp({ email, password, options: { data: { who } } });
+      if (error) {
+        const known = {
+          user_already_exists: 'Este e-mail já tem cadastro. Use Entrar.', email_exists: 'Este e-mail já tem cadastro. Use Entrar.',
+          signup_disabled: 'O cadastro está desativado. Fale com o administrador.', weak_password: 'Escolha uma senha mais difícil.',
+          email_address_invalid: 'Confira o e-mail.', over_request_rate_limit: 'Muitas tentativas. Espere alguns minutos.'
+        };
+        const mail = ['email_address_not_authorized', 'over_email_send_rate_limit'].includes(error.code);
+        throw new Error(known[error.code] ?? (mail ? 'O cadastro ainda não está pronto: o administrador precisa desligar a confirmação de e-mail.' : /fetch|network/i.test(error.message) ? 'Sem conexão. Tente de novo.' : error.message));
+      }
+      if (!data.session) throw new Error('O cadastro ficou esperando a confirmação do e-mail. Avise o administrador.');
+    },
+    async changePassword(old, password) {
+      const { data: { session } } = await db.auth.getSession();
+      const { error: wrong } = await db.auth.signInWithPassword({ email: session.user.email, password: old });
+      if (wrong) throw new Error(wrong.code === 'invalid_credentials' ? 'A senha atual está incorreta.' : wrong.message);
+      const { error } = await db.auth.updateUser({ password, current_password: old });
+      if (error) throw new Error({ same_password: 'A senha nova precisa ser diferente da atual.', weak_password: 'Escolha uma senha mais difícil.' }[error.code] ?? error.message);
+    },
     async signOut() { await db.auth.signOut({ scope: 'local' }); localStorage.removeItem(COPY); },
     async list() {
       try {
@@ -83,7 +105,7 @@ function remote() {
           const profile = old ? { active: check(await db.from('members').select('user_id')).length > 0 } : check(me);
           if (!profile?.active) {
             localStorage.removeItem(COPY);
-            throw Object.assign(new Error(profile && !old ? 'Este acesso está bloqueado. Fale com o administrador.' : 'Este login ainda não foi liberado. Fale com o administrador.'), { denied: true });
+            throw Object.assign(new Error(profile && !old ? 'Este acesso está bloqueado. Fale com o administrador.' : 'Seu cadastro foi recebido e espera a aprovação do administrador.'), { denied: true });
           }
         }
         try { write(COPY, items); } catch { /* sem espaço: segue sem cópia */ }
@@ -111,6 +133,7 @@ function remote() {
     async friends() { return check(await db.rpc('friends_board'), FRIENDS); },
     async people() { return check(await db.rpc('admin_people'), FRIENDS); },
     async release(person, shared) { check(await db.rpc('admin_release', { person, shared }), FRIENDS); },
+    async refuse(person, undo) { check(await db.rpc('admin_refuse', { person, undo }), SIGNUP); },
     async block(person, blocked) { check(await db.rpc('admin_block', { person, blocked }), FRIENDS); }
   };
 }

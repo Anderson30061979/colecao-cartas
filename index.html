@@ -22,6 +22,18 @@
   <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
   <label>Senha<input id="password" type="password" autocomplete="current-password" required></label>
   <button class="primary">Entrar</button>
+  <a href="#cadastro">Ainda não tenho cadastro</a>
+</form>
+<form id="signup" hidden>
+  <h2>Criar cadastro</h2>
+  <p>Para o responsável pela criança. O acesso começa depois da aprovação do administrador.</p>
+  <label>Quem é você?<input id="who" maxlength="80" placeholder="Ex.: Ana, mãe do Léo" autocomplete="off" required></label>
+  <label>E-mail do responsável<input id="new-email" type="email" autocomplete="username" required></label>
+  <label>Crie uma senha, com 8 caracteres ou mais<input id="new-password" type="password" autocomplete="new-password" minlength="8" required></label>
+  <p class="meta">Só o administrador vê o seu nome e o e-mail. Os outros participantes veem um apelido sorteado, as cartas repetidas e quais repetidas deles faltam para vocês.</p>
+  <label class="check"><input type="checkbox" required>Sou o responsável e autorizo o uso.</label>
+  <button class="primary">Enviar cadastro</button>
+  <a href="#colecao">Já tenho cadastro</a>
 </form>
 <main id="view" hidden></main>
 <nav id="tabs" hidden>
@@ -31,6 +43,7 @@
   <a href="#troca">Troca</a>
   <a href="#listas">Listas</a>
   <a href="#amigos">Amigos</a>
+  <a href="#aprovar" id="approve" hidden>Aprovar</a>
 </nav>
 <dialog id="card" aria-label="Detalhes da carta"></dialog>
 <div id="toast" popover="manual" role="status" aria-live="polite"></div>

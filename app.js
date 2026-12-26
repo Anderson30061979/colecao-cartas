@@ -3,6 +3,7 @@ import { el, picture, options, total, count, toItem, LANGS, VARIANTS } from './u
 import { listsView } from './lists.js';
 import { tradeView, addToTrade, receiveCard, clearTrade } from './trade.js';
 import { friendsView } from './friends.js';
+import { approveView, isPending } from './approve.js';
 import { loadCatalog, searchCards, cardDetails, guessVariant, referencePrices, plain } from './catalog.js';
 import { CONDITIONS, CHECKS, FACTORS, worst, exchange, estimate, range, rateText, brl, signed, sumWorth, worthAll } from './value.js';
 
@@ -461,29 +462,50 @@ function photoView() {
 /* ---------- Navegação e acesso ---------- */
 function render() {
   stopCamera();
-  const page = { '#amigos': () => friendsView({ store, local: isLocal, offline: () => offline, byCard: () => byCard, toast }), '#listas': () => listsView({ byCard: () => byCard, toast }), '#adicionar': addView, '#foto': photoView, '#troca': () => tradeView({ items: () => items, offline: () => offline, lang: () => ui.lang, save, values: allValues, toast }) }[location.hash];
+  const page = { '#aprovar': admin && !offline ? () => approveView({ store, toast, pending: showPending }) : null, '#amigos': () => friendsView({ store, local: isLocal, offline: () => offline, byCard: () => byCard, toast }), '#listas': () => listsView({ byCard: () => byCard, toast }), '#adicionar': addView, '#foto': photoView, '#troca': () => tradeView({ items: () => items, offline: () => offline, lang: () => ui.lang, save, values: allValues, toast }) }[location.hash];
   $('view').replaceChildren(...(page ?? collectionView)().filter(Boolean));
   for (const a of $('tabs').children) {
     if (a.hash === (page ? location.hash : '#colecao')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
 }
 
+// A aba Aprovar só aparece para o administrador. Esconder é conveniência: quem protege é o banco.
+let admin = false;
+function showPending(n) { $('approve').textContent = n ? `Aprovar (${n})` : 'Aprovar'; }
+async function checkAdmin() {
+  if (isLocal || offline) return;
+  try {
+    const was = admin;
+    admin = Boolean((await store.me())?.admin);
+    $('approve').hidden = !admin;
+    if (admin) showPending((await store.people()).filter(isPending).length);
+    if (admin && !was && location.hash === '#aprovar') render();
+  } catch { /* banco sem amigos.sql ou sem conexão: segue sem a aba */ }
+}
+
+const wantsSignup = () => location.hash === '#cadastro';
 async function start() {
   const signed = await store.signedIn();
-  $('login').hidden = signed;
+  $('login').hidden = signed || wantsSignup();
+  $('signup').hidden = signed || !wantsSignup();
   $('signout').hidden = !signed || isLocal;
   $('view').hidden = $('tabs').hidden = !signed;
   if (!signed) return;
-  try { await refresh(); render(); } catch (e) {
+  try { await refresh(); render(); checkAdmin(); } catch (e) {
+    if (e.denied) $('tabs').hidden = true;
     $('view').replaceChildren(el('div', { className: 'empty' }, el('p', {}, e.message), el('button', { onclick: start }, 'Tentar de novo')));
   }
 }
 
-addEventListener('hashchange', () => { ui.openSet = ''; render(); scrollTo(0, 0); });
+addEventListener('hashchange', async () => {
+  if ($('view').hidden) return start(); // sem login: alterna entre Entrar e Criar cadastro
+  if ($('tabs').hidden) return; // aguardando aprovação
+  ui.openSet = ''; render(); scrollTo(0, 0); });
 document.addEventListener('visibilitychange', async () => {
   // Volta ao aplicativo: busca o que o outro aparelho gravou, sem atrapalhar uma edição aberta.
   if (document.hidden || $('view').hidden || dialog.open || isLocal) return;
-  try { await queue; await refresh(); if (!/adicionar|foto|troca|listas|amigos/.test(location.hash)) render(); } catch { /* tenta na próxima */ }
+  if ($('tabs').hidden) return start(); // talvez já tenha sido aprovado
+  try { await queue; await refresh(); checkAdmin(); if (!/adicionar|foto|troca|listas|amigos|aprovar/.test(location.hash)) render(); } catch { /* tenta na próxima */ }
 });
 $('login').addEventListener('submit', async e => {
   e.preventDefault();
@@ -492,6 +514,13 @@ $('login').addEventListener('submit', async e => {
   try { await store.signIn($('email').value, $('password').value); e.target.reset(); await start(); } catch (err) { toast(err.message); }
   button.disabled = false;
 });
-$('signout').addEventListener('click', async () => { await store.signOut(); clearTrade(); items = []; byCard = new Map(); $('notice').hidden = true; stopCamera(); await start(); });
+$('signup').addEventListener('submit', async e => {
+  e.preventDefault();
+  const button = e.target.querySelector('button');
+  button.disabled = true;
+  try { await store.signUp($('new-email').value.trim(), $('new-password').value, $('who').value.trim()); e.target.reset(); await start(); } catch (err) { toast(err.message); }
+  button.disabled = false;
+});
+$('signout').addEventListener('click', async () => { await store.signOut(); admin = false; $('approve').hidden = true; clearTrade(); items = []; byCard = new Map(); $('notice').hidden = true; stopCamera(); await start(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 start();
