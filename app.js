@@ -3,6 +3,7 @@ import { el, picture, options, total, count, toItem, LANGS, VARIANTS } from './u
 import { listsView } from './lists.js';
 import { tradeView, addToTrade, receiveCard, clearTrade } from './trade.js';
 import { friendsView } from './friends.js';
+import { profileView } from './profile.js';
 import { approveView, isPending } from './approve.js';
 import { loadCatalog, searchCards, cardDetails, guessVariant, referencePrices, plain } from './catalog.js';
 import { CONDITIONS, CHECKS, FACTORS, worst, exchange, estimate, range, rateText, brl, signed, sumWorth, worthAll } from './value.js';
@@ -472,17 +473,18 @@ function render() {
 // A aba Aprovar só aparece para o administrador. Esconder é conveniência: quem protege é o banco.
 let admin = false;
 function showPending(n) { $('approve').textContent = n ? `Aprovar (${n})` : 'Aprovar'; }
-async function checkAdmin() {
+async function checkAdmin(me) {
   if (isLocal || offline) return;
   try {
     const was = admin;
-    admin = Boolean((await store.me())?.admin);
+    admin = Boolean(me?.admin);
     $('approve').hidden = !admin;
     if (admin) showPending((await store.people()).filter(isPending).length);
     if (admin && !was && location.hash === '#aprovar') render();
   } catch { /* banco sem amigos.sql ou sem conexão: segue sem a aba */ }
 }
 
+let settingUp = false;
 const wantsSignup = () => location.hash === '#cadastro';
 async function start() {
   const signed = await store.signedIn();
@@ -491,7 +493,17 @@ async function start() {
   $('signout').hidden = !signed || isLocal;
   $('view').hidden = $('tabs').hidden = !signed;
   if (!signed) return;
-  try { await refresh(); render(); checkAdmin(); } catch (e) {
+  try {
+    const [, me] = await Promise.all([refresh(), isLocal ? null : store.me().catch(() => null)]);
+    settingUp = Boolean(me?.active && !me.locked && 'city' in me);
+    if (settingUp) { // apelido e cidade antes de usar o resto
+      $('tabs').hidden = true;
+      $('view').replaceChildren(...profileView({ store, toast, city: me.city, done: () => { location.hash = 'amigos'; start(); } }));
+      return;
+    }
+    render();
+    checkAdmin(me);
+  } catch (e) {
     if (e.denied) $('tabs').hidden = true;
     $('view').replaceChildren(el('div', { className: 'empty' }, el('p', {}, e.message), el('button', { onclick: start }, 'Tentar de novo')));
   }
@@ -504,8 +516,9 @@ addEventListener('hashchange', async () => {
 document.addEventListener('visibilitychange', async () => {
   // Volta ao aplicativo: busca o que o outro aparelho gravou, sem atrapalhar uma edição aberta.
   if (document.hidden || $('view').hidden || dialog.open || isLocal) return;
+  if (settingUp) return;
   if ($('tabs').hidden) return start(); // talvez já tenha sido aprovado
-  try { await queue; await refresh(); checkAdmin(); if (!/adicionar|foto|troca|listas|amigos|aprovar/.test(location.hash)) render(); } catch { /* tenta na próxima */ }
+  try { await queue; await refresh(); checkAdmin(await store.me()); if (!/adicionar|foto|troca|listas|amigos|aprovar/.test(location.hash)) render(); } catch { /* tenta na próxima */ }
 });
 $('login').addEventListener('submit', async e => {
   e.preventDefault();

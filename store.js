@@ -6,6 +6,7 @@ const LOCAL = 'colecao-teste-v1';
 const COPY = 'colecao-copia-v1';
 const FRIENDS = 'amigos.sql';
 const SIGNUP = 'cadastro.sql';
+const PROFILE = 'apelido.sql';
 const read = k => { try { return JSON.parse(localStorage.getItem(k)) ?? []; } catch { return []; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const sameVersion = (a, b) => ['card_id', 'language', 'variant', 'condition'].every(k => a[k] === b[k]);
@@ -128,8 +129,10 @@ function remote() {
     },
     async history() { return check(await db.from('value_history').select('*').order('day', { ascending: false }).limit(400)).reverse(); },
     async me() { return check(await db.rpc('me'), FRIENDS); },
-    async drawNick() { check(await db.rpc('draw_nick'), FRIENDS); },
-    async keepNick() { check(await db.rpc('keep_nick'), FRIENDS); },
+    async nickOptions() { return check(await db.rpc('nick_options'), PROFILE); },
+    async nickFree({ name, trait, num }) { return check(await db.rpc('nick_free', { name, trait, num }), PROFILE); },
+    async chooseNick({ icon, name, trait, num, city }) { check(await db.rpc('choose_nick', { icon, name, trait, num, city }), PROFILE); },
+    async setCity(city) { check(await db.rpc('set_city', { city }), PROFILE); },
     async friends() { return check(await db.rpc('friends_board'), FRIENDS); },
     async people() { return check(await db.rpc('admin_people'), FRIENDS); },
     async release(person, shared) { check(await db.rpc('admin_release', { person, shared }), FRIENDS); },

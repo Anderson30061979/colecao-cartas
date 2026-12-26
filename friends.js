@@ -1,6 +1,7 @@
 // Amigos: apelido de treinador, trocas possíveis e troca de senha.
 import { el, picture, count, total, toItem, LANGS } from './ui.js';
 import { loadCatalog } from './catalog.js';
+import { loadCities, cityPicker, nearness } from './cities.js';
 import { worthAll, range, PARENT_LIMIT } from './value.js';
 import { startTrade, valueGap, FAIR, NEAR } from './trade.js';
 
@@ -59,20 +60,22 @@ export function friendsView(app) {
   return [mine, board, passwordForm()];
 
   async function load() {
-    let me;
-    try { me = await app.store.me(); } catch (e) { return mine.replaceChildren(el('p', {}, e.message), el('button', { onclick: load }, 'Tentar de novo')); }
-    drawMe(me);
-    loadBoard();
+    let me, cities;
+    try { [me, cities] = await Promise.all([app.store.me(), loadCities()]); } catch (e) { return mine.replaceChildren(el('p', {}, e.message), el('button', { onclick: load }, 'Tentar de novo')); }
+    drawMe(me, cities);
+    loadBoard(cities.byCode, cities.byCode.get(me.city));
   }
 
-  function drawMe(me) {
+  function drawMe(me, cities) {
+    const where = cities.byCode.get(me.city);
+    const place = cityPicker(cities, me.city);
     mine.replaceChildren(
       el('p', { className: 'meta' }, 'Seu apelido de treinador'),
       el('h2', { id: 'nick' }, `${me.icon} ${me.nick}`),
-      el('p', { className: 'meta' }, me.locked ? 'É assim que os amigos veem você.' : 'É assim que os amigos vão ver você. Sorteie até gostar: depois de escolhido, o apelido não muda mais.'),
-      me.locked ? '' : el('div', { className: 'send' },
-        el('button', { onclick: doing(() => app.store.drawNick(), load) }, 'Sortear outro'),
-        el('button', { className: 'primary', onclick: doing(() => app.store.keepNick(), load) }, 'Ficar com este')));
+      el('p', { className: 'meta' }, where ? `${where.name}, ${where.uf}` : 'Cidade não informada'),
+      'city' in me ? el('details', { className: 'guide' }, el('summary', {}, 'Mudar a cidade'),
+        el('form', { onsubmit: e => { e.preventDefault(); doing(() => app.store.setCity(place.value()), load)({ target: e.target.querySelector('button') }); } },
+          ...place.fields, el('button', { className: 'primary' }, 'Salvar cidade'))) : '');
   }
 
   function passwordForm() {
@@ -91,20 +94,21 @@ export function friendsView(app) {
       } }, old.label, next.label, el('button', { className: 'primary' }, 'Trocar senha')));
   }
 
-  async function loadBoard() {
+  async function loadBoard(byCode, home) {
     const title = el('h2', { style: 'margin:24px 0 10px' }, 'Trocas possíveis com amigos');
     board.replaceChildren(title, el('p', { className: 'meta' }, 'Comparando as repetidas...'));
     try {
       const friends = await app.store.friends();
-      if (!friends.length) return board.replaceChildren(title, el('p', { className: 'meta' }, 'Nenhum amigo liberado ainda.'));
+      if (!friends.length) return board.replaceChildren(title, el('p', { className: 'meta' }, 'Nenhum amigo com apelido escolhido ainda.'));
       const spare = friends.flatMap(f => f.spare);
       const parts = await Promise.all([spare.some(c => c.catalog !== 'ja') ? loadCatalog('pt') : null, spare.some(c => c.catalog === 'ja') ? loadCatalog('ja') : null]);
       const cards = new Map(parts.filter(Boolean).flatMap(p => p.cards).map(c => [c.id, c]));
       board.replaceChildren(title,
-        el('p', { className: 'meta' }, 'Os amigos veem só o seu apelido, as suas repetidas e quais repetidas deles faltam para você. O valor da sua coleção e as observações não aparecem para eles.'),
-        ...friends.map(f => friendCard(f, cards)));
+        el('p', { className: 'meta' }, 'Os amigos veem só o seu apelido, a cidade, as suas repetidas e quais repetidas deles faltam para você. O valor da sua coleção e as observações não aparecem para eles.'),
+        // do mais perto para o mais longe
+        ...friends.map(f => ({ ...f, near: nearness(home, byCode.get(f.city)) })).sort((a, b) => a.near.km - b.near.km || 0).map(f => friendCard(f, cards)));
     } catch (e) {
-      board.replaceChildren(title, el('p', {}, e.message), el('button', { onclick: loadBoard }, 'Tentar de novo'));
+      board.replaceChildren(title, el('p', {}, e.message), el('button', { onclick: () => loadBoard(byCode, home) }, 'Tentar de novo'));
     }
   }
 
@@ -115,7 +119,7 @@ export function friendsView(app) {
     const list = (text, items) => items.length ? el('details', { className: 'guide' }, el('summary', {}, `${text}: ${new Set(items.map(c => c.card_id)).size}`),
       el('div', { className: 'found' }, items.map(c => el('div', { className: 'mini' }, picture(c), el('span', {}, el('b', {}, c.name), el('span', { className: 'meta' }, words(c) + (c.copies > 1 ? `, ${c.copies} sobrando` : ''))))))) : '';
     showPairs(ideas, f, give, get);
-    return el('article', { className: 'friend' }, el('h3', {}, `${f.icon} ${f.nick}`), ideas,
+    return el('article', { className: 'friend' }, el('h3', {}, `${f.icon} ${f.nick}`), el('p', { className: 'meta place' }, f.near.text), ideas,
       list('Repetidas do amigo que faltam para vocês', get), list('Repetidas de vocês que faltam para o amigo', give), list('Todas as repetidas do amigo', spare));
   }
 

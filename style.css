@@ -96,3 +96,6 @@ nav a{font-size:14px;padding:18px 2px}
 .mini{display:grid;grid-template-columns:40px 1fr;gap:10px;align-items:center;padding:6px 0}
 @media(max-width:759px){nav a{font-size:clamp(11.5px,3.4vw,14px);padding:18px 0;flex:1 1 auto}}
 #login a,#signup a{color:var(--link);min-height:44px;display:grid;place-items:center}
+.preview{font-size:26px;font-weight:700;line-height:1.2;text-align:center;background:var(--bg);border-radius:12px;padding:16px 10px}#free{text-align:center;min-height:24px;font-weight:600}.free{color:light-dark(#15803d,#4ade80)}.taken{color:light-dark(#b3172b,#ff9aa5)}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:8px}.icons button{padding:0;font-size:26px;min-height:52px}.icons [aria-pressed=true]{border:3px solid var(--blue2);background:var(--soft)}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.maker h3{margin:8px 0 0}
+.place{margin-bottom:8px}.guide form{display:grid;gap:12px}

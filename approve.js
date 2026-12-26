@@ -4,7 +4,7 @@ import { el } from './ui.js';
 export const inviteLink = () => `${location.origin}${location.pathname}#cadastro`;
 export const inviteText = () => ['Oi! Usamos um aplicativo para organizar as cartas Pokémon e ver trocas possíveis entre amigos.', '',
   `Faça o cadastro por aqui: ${inviteLink()}`, '',
-  'Depois eu aprovo o acesso. Os outros participantes veem só um apelido sorteado e as cartas repetidas.'].join('\n');
+  'Depois eu aprovo o acesso. Os outros participantes veem só o apelido, a cidade (se você informar) e as cartas repetidas.'].join('\n');
 export const isPending = p => !p.released && !p.refused;
 
 export function approveView(app) {
