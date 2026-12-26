@@ -36,6 +36,11 @@ Na pasta do projeto: `python -m http.server 8000`, e abra http://localhost:8000.
 - Na troca, as sugestões do estoque são cartas com diferença de até 25% nos dois mercados: primeiro as marcadas para troca, depois as repetidas e, por último, as de cópia única. As combinações somam duas ou três cartas, com diferença de até 10%, e só usam sobras ou cartas marcadas.
 - Uma vez por dia de uso, o valor total e o preço de cada carta são gravados, com o câmbio usado.
 
+## Listas
+A aba Listas mostra o percentual de cada coleção iniciada e gera as listas de faltantes e de repetidas, por coleção, para enviar no WhatsApp, copiar ou baixar como planilha. As listas não incluem valores nem observações. O percentual conta cartas diferentes, em qualquer idioma ou acabamento.
+
+As promocionais dos produtos de 30 anos têm numeração própria (MEP 094 a 110) e aparecem como uma coleção à parte.
+
 ## Autorização dos pais
 Se alguma carta da troca, de qualquer lado, valer mais de R$ 50, a tela avisa que a troca só pode ser feita com a autorização dos pais e pede essa confirmação ao concluir. Vale o maior preço conhecido da carta, já com o desconto pelo estado; carta sem preço também gera o aviso. É um alerta, não um bloqueio por senha. O limite fica em `PARENT_LIMIT`, no arquivo `value.js`.
 

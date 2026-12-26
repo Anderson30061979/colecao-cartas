@@ -26,6 +26,11 @@ export const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,
 export const numberKey = s => String(s).replace(/^0+(?=\d)/, '').toLowerCase();
 const byNumber = (a, b) => a.localId.localeCompare(b.localId, 'pt', { numeric: true });
 
+// As promocionais dos produtos de 30 anos saíram com numeração MEP, fora da coleção principal.
+// 094 a 110, segundo Bulbapedia e billsarchive.com; a TCGdex não faz essa ligação.
+const PROMO_30 = { id: '30th-promo', name: 'Promocionais de 30 Anos (MEP 094 a 110)', from: 94, to: 110 };
+const NAMES = { mep: 'Promocionais Megaevolução (MEP)' };
+
 // Devolve { sets, cards } de um idioma. Em português, o que falta é completado com o cadastro em inglês.
 export function loadCatalog(lang) {
   if (!memory.has(lang)) {
@@ -59,19 +64,23 @@ async function build(lang) {
       catalog: lang === 'pt' && !t ? 'en' : lang,
       names: [...new Set([c.name, t?.name ?? c.name].map(plain))]
     };
-    card.key = card.names.join(' ');
+    card.key = card.names.join(' ') + ' ' + setId.toLowerCase(); // aceita também o código, como "mep 098"
     all.push(card);
     if (!groups.has(setId)) groups.set(setId, []);
     groups.get(setId).push(card);
   }
   const list = sets.filter(s => groups.has(s.id)).map(s => ({
-    id: s.id, name: setNames.get(s.id) ?? s.name, key: plain(s.name + ' ' + (setNames.get(s.id) ?? '') + ' ' + s.id),
+    id: s.id, name: NAMES[s.id] ?? setNames.get(s.id) ?? s.name, key: plain([s.name, setNames.get(s.id) ?? '', NAMES[s.id] ?? '', s.id].join(' ')),
     official: s.cardCount.official, cards: groups.get(s.id).sort(byNumber)
   }));
   if (lang === 'ja') list.sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }));
   else list.reverse(); // a API lista da mais antiga para a mais nova
   const setOf = new Map(list.map(s => [s.id, s]));
   for (const c of all) { c.setName = setOf.get(c.setId)?.name ?? c.setId; c.official = setOf.get(c.setId)?.official; }
+  list.forEach((s, i) => s.cards.forEach(c => { c.age = i; })); // 0 = coleção mais nova
+  const main = list.findIndex(s => s.id === '30th');
+  const promos = groups.get('mep')?.filter(c => Number(c.localId) >= PROMO_30.from && Number(c.localId) <= PROMO_30.to);
+  if (main >= 0 && promos?.length) list.splice(main + 1, 0, { id: PROMO_30.id, name: PROMO_30.name, key: plain(PROMO_30.name + ' promo mep 30th'), official: 0, cards: promos });
   return { sets: list, cards: all };
 }
 
@@ -83,12 +92,11 @@ export function searchCards(cards, text, limit = 60) {
   const last = words.at(-1).split('/')[0];
   if (/^[a-z]{0,4}\d+[a-z]?$/.test(last)) { number = numberKey(last); words.pop(); }
   const found = [];
-  for (let i = cards.length - 1; i >= 0 && found.length < limit; i--) {
-    const c = cards[i];
+  for (const c of cards) {
     if (number !== null && numberKey(c.localId) !== number) continue;
     if (words.every(w => c.key.includes(w))) found.push(c);
   }
-  return found;
+  return found.sort((a, b) => a.age - b.age).slice(0, limit); // das coleções mais novas para as mais antigas
 }
 
 const details = new Map();

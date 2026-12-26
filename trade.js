@@ -261,22 +261,29 @@ export function tradeView(app) {
     if (ok) { draft = { give: [], receive: [] }; keep(); }
     draw();
   } });
-  const clear = el('button', { onclick: () => { draft = { give: [], receive: [] }; changed(); } }, 'Limpar');
+  // Descarta só a análise; o estoque não é tocado. Aparece no alto e no fim da tela.
+  const quit = () => el('button', { className: 'quit', onclick: () => {
+    draft = { give: [], receive: [] };
+    changed();
+    app.toast('Troca descartada. O estoque não mudou.');
+    scrollTo(0, 0);
+  } }, 'Desistir da troca');
+  const exits = [quit(), quit()];
 
   function draw() {
     sure = false;
     done.textContent = 'Concluir troca';
-    clear.hidden = !draft.give.length && !draft.receive.length;
+    for (const b of exits) b.hidden = !draft.give.length && !draft.receive.length;
     for (const side of ['give', 'receive']) lists[side].replaceChildren(...draft[side].map(l => lineView(side, l)));
     evaluate();
   }
   draw();
   return [
-    parents, summary,
+    parents, summary, exits[0],
     el('div', { className: 'sides' },
       el('section', { id: 'receive' }, el('h2', {}, 'Vocês recebem'), lists.receive, finder('receive'),
         el('button', { style: 'margin-top:10px', onclick: () => { location.hash = 'foto'; } }, 'Identificar por foto')),
       el('section', { id: 'give' }, el('h2', {}, 'Vocês dão'), lists.give, finder('give'), ideas)),
-    effects, el('div', { className: 'finish' }, done, clear)
+    effects, el('div', { className: 'finish' }, done, exits[1])
   ];
 }

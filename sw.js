@@ -1,6 +1,6 @@
 // Deixa o aplicativo abrir sem internet. Com internet, busca sempre a versão mais nova.
-const CACHE = 'app-v5';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'catalog.js', 'value.js', 'ui.js', 'trade.js', 'photo.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icon-192.png'];
+const CACHE = 'app-v6';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'catalog.js', 'value.js', 'ui.js', 'trade.js', 'lists.js', 'photo.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

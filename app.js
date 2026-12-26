@@ -1,5 +1,6 @@
 import { store, isLocal } from './store.js';
 import { el, picture, options, total, count, toItem, LANGS, VARIANTS } from './ui.js';
+import { listsView } from './lists.js';
 import { tradeView, addToTrade, receiveCard } from './trade.js';
 import { loadCatalog, searchCards, cardDetails, guessVariant, referencePrices, plain } from './catalog.js';
 import { CONDITIONS, CHECKS, FACTORS, worst, exchange, estimate, range, rateText, brl, signed, sumWorth, worthAll } from './value.js';
@@ -393,14 +394,14 @@ function photoView() {
   const setPick = el('select', { ariaLabel: 'Coleção da carta', onchange: e => { ui.photoSet = e.target.value; } }, el('option', { value: '' }, 'Coleção: não sei'));
   loadCatalog(ui.lang).then(d => setPick.append(...d.sets.map(s => el('option', { value: s.id, selected: s.id === ui.photoSet }, s.name)))).catch(() => {});
 
-  const find = async photo => {
+  const find = async (photo, frame) => {
     const mine = ++shot;
     snap.disabled = true;
     results.replaceChildren();
     status.textContent = 'Lendo a carta... A primeira vez demora mais, porque baixa o leitor.';
     try {
       const { identify } = await import('./photo.js');
-      const found = await identify(photo, ui.lang, { setId: ui.photoSet });
+      const found = await identify(photo, ui.lang, { setId: ui.photoSet, frame });
       if (mine !== shot) return;
       status.textContent = found.cards.length ? 'Valores para carta em bom estado. Toque na carta certa para definir o estado e guardar.' : 'Não consegui reconhecer. Aproxime, evite reflexo ou escolha a coleção acima.';
       results.replaceChildren(
@@ -411,18 +412,21 @@ function photoView() {
       if (mine === shot) status.textContent = 'Não foi possível ler a carta. Verifique a conexão e tente de novo.';
     } finally { snap.disabled = !stream; }
   };
-  const crop = (source, x, y, w, h) => {
-    const c = el('canvas', { width: Math.min(1100, Math.round(w)) });
-    c.height = Math.round(c.width * 88 / 63);
-    c.getContext('2d').drawImage(source, x, y, w, h, 0, 0, c.width, c.height);
-    return c;
+  // Recorta a moldura com uma folga em volta, para achar o texto mesmo com a carta fora do lugar.
+  const crop = (source, sw, sh, x, y, w, h, margin) => {
+    const x0 = Math.max(0, x - w * margin), y0 = Math.max(0, y - h * margin);
+    const x1 = Math.min(sw, x + w * (1 + margin)), y1 = Math.min(sh, y + h * (1 + margin));
+    const c = el('canvas', { width: Math.min(1300, Math.round(x1 - x0)) });
+    c.height = Math.round(c.width * (y1 - y0) / (x1 - x0));
+    c.getContext('2d').drawImage(source, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+    find(c, { x: (x - x0) / (x1 - x0), y: (y - y0) / (y1 - y0), w: w / (x1 - x0), h: h / (y1 - y0) });
   };
   const snap = el('button', { className: 'primary', disabled: true, onclick: () => {
     // a imagem preenche a área (object-fit: cover): converte a moldura da tela para pontos do vídeo
     const v = video.getBoundingClientRect(), f = guide.getBoundingClientRect();
     const k = Math.max(v.width / video.videoWidth, v.height / video.videoHeight);
     const x0 = (video.videoWidth - v.width / k) / 2, y0 = (video.videoHeight - v.height / k) / 2;
-    find(crop(video, x0 + (f.left - v.left) / k, y0 + (f.top - v.top) / k, f.width / k, f.height / k));
+    crop(video, video.videoWidth, video.videoHeight, x0 + (f.left - v.left) / k, y0 + (f.top - v.top) / k, f.width / k, f.height / k, 0.06);
   } }, 'Fotografar');
   const file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
     const f = e.target.files[0];
@@ -431,7 +435,7 @@ function photoView() {
     try {
       const img = await createImageBitmap(f);
       const w = Math.min(img.width, img.height * 63 / 88), h = w * 88 / 63;
-      find(crop(img, (img.width - w) / 2, (img.height - h) / 2, w, h));
+      crop(img, img.width, img.height, (img.width - w) / 2, (img.height - h) / 2, w, h, 1);
     } catch { status.textContent = 'Não foi possível abrir esta imagem.'; }
   } });
   const asked = shot;
@@ -456,7 +460,7 @@ function photoView() {
 /* ---------- Navegação e acesso ---------- */
 function render() {
   stopCamera();
-  const page = { '#adicionar': addView, '#foto': photoView, '#troca': () => tradeView({ items: () => items, offline: () => offline, lang: () => ui.lang, save, values: allValues }) }[location.hash];
+  const page = { '#listas': () => listsView({ byCard: () => byCard, toast }), '#adicionar': addView, '#foto': photoView, '#troca': () => tradeView({ items: () => items, offline: () => offline, lang: () => ui.lang, save, values: allValues, toast }) }[location.hash];
   $('view').replaceChildren(...(page ?? collectionView)().filter(Boolean));
   for (const a of $('tabs').children) {
     if (a.hash === (page ? location.hash : '#colecao')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -478,7 +482,7 @@ addEventListener('hashchange', () => { ui.openSet = ''; render(); scrollTo(0, 0)
 document.addEventListener('visibilitychange', async () => {
   // Volta ao aplicativo: busca o que o outro aparelho gravou, sem atrapalhar uma edição aberta.
   if (document.hidden || $('view').hidden || dialog.open || isLocal) return;
-  try { await queue; await refresh(); if (!/adicionar|foto|troca/.test(location.hash)) render(); } catch { /* tenta na próxima */ }
+  try { await queue; await refresh(); if (!/adicionar|foto|troca|listas/.test(location.hash)) render(); } catch { /* tenta na próxima */ }
 });
 $('login').addEventListener('submit', async e => {
   e.preventDefault();

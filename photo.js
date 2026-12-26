@@ -113,45 +113,128 @@ function loadImage(src) {
   });
 }
 
-// photo: canvas com a carta ocupando quase todo o quadro. Devolve candidatas, da mais provável para a menos.
-export async function identify(photo, lang, { setId = '', limit = 6 } = {}) {
-  const [worker, { cards }] = await Promise.all([loadReader(), loadCatalog(lang)]);
-  const read = async (canvas, mode) => {
+// Realça letra escura sobre fundo colorido: canal mais claro dividido pela luz de fundo de cada região.
+// Funciona com foto torta, reflexo de plástico e brilho holográfico. Sem ctx.filter, que o iPhone não tem.
+function inkBand(photo, y, h, width) {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = Math.round(width * (h * photo.height) / photo.width);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(photo, 0, y * photo.height, photo.width, h * photo.height, 0, 0, c.width, c.height);
+  const img = g.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = Math.max(d[i], d[i + 1], d[i + 2]);
+  g.putImageData(img, 0, 0);
+  const small = document.createElement('canvas'); // média local: reduz muito e amplia de volta
+  small.width = 60;
+  small.height = Math.max(4, Math.round(60 * c.height / c.width));
+  const sg = small.getContext('2d');
+  sg.imageSmoothingQuality = 'high';
+  sg.drawImage(c, 0, 0, small.width, small.height);
+  const light = document.createElement('canvas');
+  light.width = c.width; light.height = c.height;
+  const lg = light.getContext('2d', { willReadFrequently: true });
+  lg.imageSmoothingQuality = 'high';
+  lg.drawImage(small, 0, 0, c.width, c.height);
+  const l = lg.getImageData(0, 0, c.width, c.height).data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, (d[i] / (l[i] + 8) - 0.45) * 330));
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+const toWords = text => plain(text).replace(/[^a-z0-9\s'-]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+
+// Pontua o catálogo pelo que foi lido. No texto da foto larga, mais ruidoso, a exigência é maior.
+function rank(cards, setId, seen) {
+  const names = new Map();
+  const out = [];
+  const nameOf = n => {
+    if (!names.has(n)) {
+      let v = nameScore(n, seen.words);
+      if (v <= 0.55) v = 0;
+      if (n.length >= 5) {
+        const w = nameScore(n, seen.wideWords);
+        if (w >= 0.8) v = Math.max(v, w);
+        // o texto do rodapé costuma citar o próprio Pokémon
+        if (n.length >= 6 && !v) { const t = nameScore(n, seen.lowWords); if (t >= 0.65) v = 0.8 * t; }
+        if (n.length >= 6 && seen.joined.includes(n.replace(/ /g, ''))) v = Math.max(v, 1);
+      }
+      names.set(n, v);
+    }
+    return names.get(n);
+  };
+  for (const c of cards) {
+    const name = Math.max(...c.names.map(nameOf));
+    const id = numberKey(c.localId);
+    let number = 0;
+    for (const r of seen.numbers) if (r.number === id) number = Math.max(number, r.total === c.official ? 3 : 1);
+    // promocionais não têm "/total": o número solto só vale junto com o nome
+    if (!c.official && name && seen.loose.has(id)) number = 3;
+    const score = number + 2.5 * name;
+    if (score > 0 || setId) out.push({ card: c, base: score, score });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, setId ? 400 : 60); // com a coleção informada, compara todas as imagens dela
+}
+
+const thumbs = new Map();
+async function compareImages(list, mine) {
+  await Promise.all(list.map(async s => {
+    const src = imageUrl(s.card.image);
+    if (src && !thumbs.has(src)) {
+      const img = await loadImage(src);
+      thumbs.set(src, img && signature(img, img.naturalWidth, img.naturalHeight));
+    }
+    const theirs = src && thumbs.get(src);
+    // sem imagem no catálogo não dá para comparar: recebe um valor intermediário, para não sumir da lista
+    s.score = s.base + 3 * (theirs ? Math.max(0, ...mine.map(x => likeness(x, theirs))) : 0.55) - 0.001 * s.card.age; // no empate, a mais nova
+  }));
+  return list.sort((a, b) => b.score - a.score);
+}
+
+const cut = (photo, x, y, w, h) => {
+  const c = document.createElement('canvas');
+  c.width = Math.round(w); c.height = Math.round(h);
+  c.getContext('2d').drawImage(photo, x, y, w, h, 0, 0, c.width, c.height);
+  return c;
+};
+
+// photo: canvas. frame: onde a carta deveria estar, em frações da foto; em volta pode sobrar fundo.
+// Devolve candidatas, da mais provável para a menos.
+export async function identify(photo, lang, { setId = '', limit = 6, frame = { x: 0, y: 0, w: 1, h: 1 } } = {}) {
+  const [worker, catalog] = await Promise.all([loadReader(), loadCatalog(lang)]);
+  const cards = catalog.sets.find(s => s.id === setId)?.cards ?? catalog.cards;
+  const read = async (canvas, mode = '11') => {
     await worker.setParameters({ tessedit_pageseg_mode: mode });
     return (await worker.recognize(canvas)).data.text;
   };
-  const top = await read(strip(photo, 0.1, 0.01, 0.75, 0.13, 1500), '11');
-  const left = await read(strip(photo, 0, 0.87, 0.5, 0.13, 1500), '11');
-  const right = await read(strip(photo, 0.5, 0.87, 0.5, 0.13, 1500), '11');
-  const numbers = readNumbers(left + '\n' + right);
-  const words = plain(top).replace(/[^a-z0-9\s'-]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+  const card = cut(photo, frame.x * photo.width, frame.y * photo.height, frame.w * photo.width, frame.h * photo.height);
+  const top = await read(strip(card, 0.1, 0.01, 0.75, 0.13, 1500));
+  const left = await read(strip(card, 0, 0.87, 0.5, 0.13, 1500));
+  const right = await read(strip(card, 0.5, 0.87, 0.5, 0.13, 1500));
+  const seen = { words: toWords(top), wideWords: [], lowWords: [], joined: '', numbers: readNumbers(left + '\n' + right), loose: new Set() };
+  const loose = text => { for (const m of text.matchAll(/(?<![\d/])\d{3}(?![\d/])/g)) seen.loose.add(numberKey(m[0])); };
+  loose(left);
+  const whole = m => signature(card, card.width, card.height, m);
+  let list = await compareImages(rank(cards, setId, seen), [whole(0), whole(0.03)]);
 
-  const names = new Map();
-  const scored = [];
-  for (const c of cards) {
-    if (setId && c.setId !== setId) continue;
-    let name = 0;
-    for (const n of c.names) {
-      if (!names.has(n)) names.set(n, nameScore(n, words));
-      name = Math.max(name, names.get(n));
+  let wide = '';
+  if (!(list[0]?.base >= 2 && list[0].score >= 5)) { // leitura fraca: olha faixas largas da foto inteira
+    const high = await read(inkBand(photo, 0, 0.26, 1400)) + '\n' + await read(inkBand(photo, 0, 0.26, 2000));
+    const low = await read(inkBand(photo, 0.72, 0.28, 1400));
+    wide = high + '\n' + low;
+    seen.wideWords = toWords(high);
+    seen.joined = seen.wideWords.join('');
+    seen.lowWords = toWords(low);
+    seen.numbers.push(...readNumbers(low));
+    loose(low);
+    const mine = [whole(0), whole(0.03)]; // a carta pode estar menor ou deslocada
+    for (const k of [0.8, 0.9]) for (const dx of [0, 0.5, 1]) for (const dy of [0, 0.5, 1]) {
+      const w = card.width * k, h = card.height * k;
+      mine.push(signature(cut(card, (card.width - w) * dx, (card.height - h) * dy, w, h), w, h));
     }
-    let number = 0;
-    for (const r of numbers) {
-      if (r.number === numberKey(c.localId)) number = Math.max(number, r.total === c.official ? 3 : 1);
-    }
-    const score = number + (name > 0.55 ? 2.5 * name : 0);
-    if (score > 0 || setId) scored.push({ card: c, score });
+    list = await compareImages(rank(cards, setId, seen), mine);
   }
-  scored.sort((a, b) => b.score - a.score);
-  const short = scored.slice(0, setId ? 400 : 60); // com a coleção informada, compara todas as imagens dela
-  const mine = [0, 0.03].map(m => signature(photo, photo.width, photo.height, m));
-  await Promise.all(short.map(async s => {
-    const src = imageUrl(s.card.image);
-    const img = src && await loadImage(src);
-    if (!img) return;
-    const theirs = signature(img, img.naturalWidth, img.naturalHeight);
-    s.score += 3 * Math.max(0, ...mine.map(x => likeness(x, theirs)));
-  }));
-  short.sort((a, b) => b.score - a.score);
-  return { cards: short.slice(0, limit).map(s => s.card), scores: short.slice(0, limit).map(s => s.score), read: { top, left, right, numbers } };
+  const best = list.slice(0, limit);
+  return { cards: best.map(s => s.card), scores: best.map(s => s.score), read: { top, left, right, wide, numbers: seen.numbers } };
 }

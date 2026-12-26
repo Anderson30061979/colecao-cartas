@@ -86,3 +86,9 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:15px}th,td{tex
 .prices div{padding:6px 0;border-bottom:1px solid var(--line)}.prices div .meta{display:block}.prices b{font-size:20px;white-space:nowrap}
 .ideas .found button{grid-template-columns:auto 1fr}.thumbs{display:flex;gap:4px}.thumbs .pic{width:40px}.ideas .worth{display:block;text-align:left;margin:0}
 .parents{background:#b3172b;color:#fff;border-radius:14px;padding:16px;margin-bottom:12px}.parents p{margin-top:6px}
+nav a{font-size:14px;padding:18px 2px}
+.quit{color:light-dark(#b3172b,#ff9aa5);border-color:currentColor}section+.quit{width:100%;margin-bottom:18px}
+.maker{background:var(--soft);border-radius:14px;padding:16px;display:grid;gap:12px;scroll-margin-top:12px}.check{display:flex;align-items:center;gap:10px;min-height:44px}.check input{width:22px;height:22px;min-height:0;margin:0;flex:none}
+#list-text{font-size:15px}.send{display:flex;flex-wrap:wrap;gap:8px}.send>*{flex:1 1 140px}.button{display:grid;place-items:center;min-height:44px;border-radius:10px;padding:0 14px;text-decoration:none}.send .primary{flex-basis:100%}
+.done{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:10px}.done article{border:1px solid var(--line);border-radius:14px;padding:14px}.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.pct{font-size:24px;color:var(--link)}.done .meta{margin:6px 0 10px}.done progress{height:10px;border-radius:5px}
+@media(min-width:760px){nav a{padding:12px 20px;font-size:15px}.send .primary{flex-basis:auto}section+.quit{width:auto}}
