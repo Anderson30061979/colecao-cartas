@@ -1,5 +1,5 @@
 // Catálogo de cartas e preços de referência: https://tcgdex.dev (gratuito, sem chave).
-import { toWest, toJapan } from './japan30.js';
+import { toWest, toJapan, japanPromos, westNames } from './japan30.js';
 const API = 'https://api.tcgdex.net/v2/';
 const DAY = 864e5;
 const memory = new Map();
@@ -30,7 +30,8 @@ const byNumber = (a, b) => a.localId.localeCompare(b.localId, 'pt', { numeric: t
 // As promocionais dos produtos de 30 anos saíram com numeração MEP, fora da coleção principal.
 // 094 a 110, segundo Bulbapedia e billsarchive.com; a TCGdex não faz essa ligação.
 const PROMO_30 = { id: '30th-promo', name: 'Promocionais de 30 Anos (MEP 094 a 110)', from: 94, to: 110 };
-const NAMES = { mep: 'Promocionais Megaevolução (MEP)', M6a: 'Celebração de 30 Anos, Japão (M6a)', MF: '30 Anos, Japão: baralho Espeon e Umbreon (MF)' };
+const PROMO_30_JA = { id: 'M6a-promo', name: 'Promocionais de 30 Anos, Japão (M-P 101 a 127, 131 e 132)' };
+const NAMES = { mep: 'Promocionais Megaevolução (MEP)', 'M-P': 'Promocionais Megaevolução, Japão (M-P)', M6a: 'Celebração de 30 Anos, Japão (M6a)', MF: '30 Anos, Japão: baralho Espeon e Umbreon (MF)' };
 
 // Devolve { sets, cards } de um idioma. Em português, o que falta é completado com o cadastro em inglês.
 export function loadCatalog(lang) {
@@ -59,13 +60,14 @@ async function build(lang) {
     if (skip.has(setId)) continue;
     const t = lang === 'ja' ? null : translated.get(c.id);
     const west = lang === 'ja' ? translated.get(toWest.get(c.id)) : null; // mesma arte, com nome e imagem ocidentais
+    const westName = west?.name ?? (lang === 'ja' ? westNames.get(c.id) : null);
     const card = {
       id: c.id, localId: String(c.localId), setId,
-      name: west ? `${west.name} (${c.name})` : t?.name ?? c.name,
+      name: westName ? `${westName} (${c.name})` : t?.name ?? c.name,
       image: t?.image ?? c.image ?? west?.image ?? null,
       catalog: lang === 'pt' && !t ? 'en' : lang,
       twin: toWest.get(c.id) ?? toJapan.get(c.id) ?? null, // código da mesma arte no outro lado (30 anos)
-      names: [...new Set([c.name, t?.name ?? west?.name ?? c.name].map(plain))]
+      names: [...new Set([c.name, t?.name ?? westName ?? c.name].map(plain))]
     };
     card.key = card.names.join(' ') + ' ' + setId.toLowerCase(); // aceita também o código, como "mep 098"
     all.push(card);
@@ -76,18 +78,27 @@ async function build(lang) {
     id: s.id, name: NAMES[s.id] ?? setNames.get(s.id) ?? s.name, key: plain([s.name, setNames.get(s.id) ?? '', NAMES[s.id] ?? '', s.id].join(' ')),
     official: s.cardCount.official, cards: groups.get(s.id).sort(byNumber)
   }));
-  if (lang === 'ja') list.sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }));
+  const first = s => ['MF', 'M6a'].indexOf(s.id); // no japonês, as de 30 anos ficam no alto da lista
+  if (lang === 'ja') list.sort((a, b) => first(b) - first(a) || b.id.localeCompare(a.id, 'en', { numeric: true }));
   else list.reverse(); // a API lista da mais antiga para a mais nova
   const setOf = new Map(list.map(s => [s.id, s]));
   for (const c of all) { c.setName = setOf.get(c.setId)?.name ?? c.setId; c.official = setOf.get(c.setId)?.official; }
   list.forEach((s, i) => s.cards.forEach(c => { c.age = i; })); // 0 = coleção mais nova
-  const main = list.findIndex(s => s.id === '30th');
-  const promos = groups.get('mep')?.filter(c => Number(c.localId) >= PROMO_30.from && Number(c.localId) <= PROMO_30.to);
-  if (main >= 0 && promos?.length) list.splice(main + 1, 0, { id: PROMO_30.id, name: PROMO_30.name, key: plain(PROMO_30.name + ' promo mep 30th'), official: 0, cards: promos });
-  return { sets: list, cards: all };
+  const japan = { ...PROMO_30_JA, key: plain(PROMO_30_JA.name + ' promo japones japonesas 30th'), official: 0 };
+  const extra = lang === 'ja'
+    ? [{ ...japan, cards: (groups.get('M-P') ?? []).filter(c => japanPromos.has(c.id)) }]
+    : [{ id: PROMO_30.id, name: PROMO_30.name, key: plain(PROMO_30.name + ' promo mep 30th'), official: 0, cards: (groups.get('mep') ?? []).filter(c => Number(c.localId) >= PROMO_30.from && Number(c.localId) <= PROMO_30.to) }];
+  const main = list.findIndex(s => s.id === (lang === 'ja' ? 'M6a' : '30th'));
+  if (main >= 0) list.splice(main + 1, 0, ...extra.filter(s => s.cards.length));
+  // atalho: em português e inglês, as promocionais japonesas aparecem na lista e abrem no catálogo japonês
+  const shortcut = lang === 'ja' || main < 0 ? null : { after: extra[0].id, set: { ...japan, lang: 'ja', cards: [...japanPromos.keys()].map(id => ({ id })) } };
+  return { sets: list, cards: all, shortcut };
 }
 
-// "pikachu 25", "pikachu 025/128" ou só "025"
+// O que vem depois da barra: o total da coleção ("132/128") ou, nas promocionais japonesas, o código ("101/M-P").
+export const matchesTotal = (of, official, setId) => (/^\d+$/.test(of) ? official === Number(of) : plain(setId).replace(/\W/g, '').startsWith(plain(of).replace(/\W/g, '')));
+
+// "pikachu 25", "pikachu 025/128", "101/M-P" ou só "025"
 export function searchCards(cards, text, limit = 60) {
   const words = plain(text).trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
@@ -100,7 +111,7 @@ export function searchCards(cards, text, limit = 60) {
     if (words.every(w => c.key.includes(w))) found.push(c);
   }
   // com o total impresso ("132/128"), fica só a coleção certa, se houver alguma
-  const exact = number !== null && of ? found.filter(c => c.official === Number(of)) : [];
+  const exact = number !== null && of ? found.filter(c => matchesTotal(of, c.official, c.setId)) : [];
   return (exact.length ? exact : found).sort((a, b) => a.age - b.age).slice(0, limit); // das coleções mais novas para as mais antigas
 }
 

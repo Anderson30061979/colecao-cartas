@@ -51,6 +51,8 @@ export function readNumbers(text) {
   for (const m of text.matchAll(/([A-Z]{0,3}[\doOlI|]{1,3})\s?[\/\\]\s?([A-Z]{0,3}[\doOlI|]{2,3})/g)) {
     out.push({ number: numberKey(digits(m[1])), total: Number(digits(m[2]).replace(/\D/g, '')) });
   }
+  // promocionais japonesas: "101/M-P" no lugar do total
+  for (const m of text.matchAll(/([\doOlI|]{3})\s?[\/\\]\s?(M\W{0,2}P)(?![a-z])/gi)) out.push({ number: numberKey(digits(m[1])), total: 'mp' });
   return out;
 }
 
@@ -168,9 +170,9 @@ function rank(cards, setId, seen) {
     const name = Math.max(...c.names.map(nameOf));
     const id = numberKey(c.localId);
     let number = 0;
-    for (const r of seen.numbers) if (r.number === id) number = Math.max(number, r.total === c.official ? 3 : 1);
-    // promocionais não têm "/total": o número solto só vale junto com o nome
-    if (!c.official && name && seen.loose.has(id)) number = 3;
+    for (const r of seen.numbers) if (r.number === id) number = Math.max(number, r.total === c.official || r.total === c.setId.replace(/\W/g, '').toLowerCase() ? 3 : 1);
+    // promocionais não têm "/total": o número solto só vale junto com o nome ou com a coleção escolhida
+    if (!c.official && (name || setId) && seen.loose.has(id)) number = 3;
     const score = number + 2.5 * name;
     if (score > 0 || setId) out.push({ card: c, base: score, score });
   }
@@ -213,7 +215,7 @@ export async function identify(photo, lang, { setId = '', limit = 6, frame = { x
   const left = await read(strip(card, 0, 0.87, 0.5, 0.13, 1500));
   const right = await read(strip(card, 0.5, 0.87, 0.5, 0.13, 1500));
   const seen = { words: toWords(top), wideWords: [], lowWords: [], joined: '', numbers: readNumbers(left + '\n' + right), loose: new Set() };
-  const loose = text => { for (const m of text.matchAll(/(?<![\d/])\d{3}(?![\d/])/g)) seen.loose.add(numberKey(m[0])); };
+  const loose = text => { for (const m of text.matchAll(/(?<![\d/])\d{3}(?!\d|\/\d)/g)) seen.loose.add(numberKey(m[0])); };
   loose(left);
   const whole = m => signature(card, card.width, card.height, m);
   let list = await compareImages(rank(cards, setId, seen), [whole(0), whole(0.03)]);

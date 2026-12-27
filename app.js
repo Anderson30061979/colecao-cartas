@@ -213,8 +213,8 @@ function addView() {
     const open = data.sets.find(s => s.id === ui.openSet);
     const text = plain(ui.find).trim();
     if (open) return body.replaceChildren(...setView(open));
-    if (!text) return body.replaceChildren(setList(data.sets));
-    const sets = data.sets.filter(s => s.key.includes(text));
+    if (!text) return body.replaceChildren(setList(shelf(data)));
+    const sets = shelf(data).filter(s => s.key.includes(text));
     const cards = searchCards(data.cards, ui.find);
     body.replaceChildren(
       sets.length ? el('div', {}, el('h3', {}, 'Coleções'), setList(sets)) : '',
@@ -232,10 +232,12 @@ function addView() {
   ];
 }
 
+// Junta à lista o atalho para as promocionais japonesas, logo depois das ocidentais.
+const shelf = ({ sets, shortcut }) => (shortcut ? sets.flatMap(s => (s.id === shortcut.after ? [s, shortcut.set] : [s])) : sets);
 const setList = sets => el('div', { className: 'sets' }, sets.map(s => {
   const have = s.cards.filter(c => byCard.has(c.id)).length;
-  return el('button', { onclick: () => { ui.openSet = s.id; render(); scrollTo(0, 0); } },
-    el('b', {}, s.name), el('span', { className: 'meta' }, `${have} de ${s.cards.length}`),
+  return el('button', { onclick: () => { if (s.lang) ui.lang = s.lang; ui.openSet = s.id; render(); scrollTo(0, 0); } },
+    el('b', {}, s.name), el('span', { className: 'meta' }, `${have} de ${s.cards.length}${s.lang ? ', em japonês' : ''}`),
     have ? el('progress', { max: s.cards.length, value: have, ariaLabel: `${have} de ${s.cards.length}` }) : null);
 }));
 

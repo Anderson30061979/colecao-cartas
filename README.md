@@ -45,7 +45,7 @@ Na pasta do projeto: `python -m http.server 8000`, e abra http://localhost:8000.
 ## Listas
 A aba Listas mostra o percentual de cada coleção iniciada e gera as listas de faltantes e de repetidas, por coleção, para enviar no WhatsApp, copiar ou baixar como planilha. Uma carta é repetida quando há mais de uma cópia no mesmo idioma: uma em português e uma em inglês não são repetidas. As listas não incluem valores nem observações. O percentual conta cartas diferentes, em qualquer idioma ou acabamento.
 
-As promocionais dos produtos de 30 anos têm numeração própria (MEP 094 a 110) e aparecem como uma coleção à parte.
+As promocionais dos produtos de 30 anos têm numeração própria (MEP 094 a 110) e aparecem como uma coleção à parte. As japonesas são outras cartas, com o número seguido de M-P: 101 a 127 (iniciais) e 131 e 132 (Pikachu ex). Também formam uma coleção à parte, que aparece na lista em qualquer idioma e abre no catálogo japonês. A lista fica em `japan30.js`; o catálogo gratuito não tem imagem delas.
 
 ## Amigos
 - **Convidar:** na aba **Aprovar**, que só o administrador vê, envie o link. O responsável cria a própria senha e o pedido aparece na mesma aba quando você abre o aplicativo. Não há aviso automático.
