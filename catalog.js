@@ -1,4 +1,5 @@
 // Catálogo de cartas e preços de referência: https://tcgdex.dev (gratuito, sem chave).
+import { toWest, toJapan } from './japan30.js';
 const API = 'https://api.tcgdex.net/v2/';
 const DAY = 864e5;
 const memory = new Map();
@@ -29,7 +30,7 @@ const byNumber = (a, b) => a.localId.localeCompare(b.localId, 'pt', { numeric: t
 // As promocionais dos produtos de 30 anos saíram com numeração MEP, fora da coleção principal.
 // 094 a 110, segundo Bulbapedia e billsarchive.com; a TCGdex não faz essa ligação.
 const PROMO_30 = { id: '30th-promo', name: 'Promocionais de 30 Anos (MEP 094 a 110)', from: 94, to: 110 };
-const NAMES = { mep: 'Promocionais Megaevolução (MEP)' };
+const NAMES = { mep: 'Promocionais Megaevolução (MEP)', M6a: 'Celebração de 30 Anos, Japão (M6a)', MF: '30 Anos, Japão: baralho Espeon e Umbreon (MF)' };
 
 // Devolve { sets, cards } de um idioma. Em português, o que falta é completado com o cadastro em inglês.
 export function loadCatalog(lang) {
@@ -45,7 +46,7 @@ async function build(lang) {
     getJson(base + '/cards', DAY),
     getJson(base + '/sets', DAY),
     base === 'en' ? getJson('en/series/tcgp', DAY) : { sets: [] },
-    lang === 'pt' ? getJson('pt/cards', DAY) : [],
+    lang !== 'en' ? getJson('pt/cards', DAY) : [], // no japonês, serve às cartas de 30 anos, que têm par ocidental
     lang === 'pt' ? getJson('pt/sets', DAY) : []
   ]);
   const skip = new Set(digital.sets.map(s => s.id)); // o jogo digital Pocket não tem cartas físicas
@@ -56,13 +57,15 @@ async function build(lang) {
   for (const c of cards) {
     const setId = setIdOf(c.id);
     if (skip.has(setId)) continue;
-    const t = translated.get(c.id);
+    const t = lang === 'ja' ? null : translated.get(c.id);
+    const west = lang === 'ja' ? translated.get(toWest.get(c.id)) : null; // mesma arte, com nome e imagem ocidentais
     const card = {
       id: c.id, localId: String(c.localId), setId,
-      name: t?.name ?? c.name,
-      image: t?.image ?? c.image ?? null,
+      name: west ? `${west.name} (${c.name})` : t?.name ?? c.name,
+      image: t?.image ?? c.image ?? west?.image ?? null,
       catalog: lang === 'pt' && !t ? 'en' : lang,
-      names: [...new Set([c.name, t?.name ?? c.name].map(plain))]
+      twin: toWest.get(c.id) ?? toJapan.get(c.id) ?? null, // código da mesma arte no outro lado (30 anos)
+      names: [...new Set([c.name, t?.name ?? west?.name ?? c.name].map(plain))]
     };
     card.key = card.names.join(' ') + ' ' + setId.toLowerCase(); // aceita também o código, como "mep 098"
     all.push(card);
@@ -89,14 +92,16 @@ export function searchCards(cards, text, limit = 60) {
   const words = plain(text).trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   let number = null;
-  const last = words.at(-1).split('/')[0];
+  const [last, of] = words.at(-1).split('/');
   if (/^[a-z]{0,4}\d+[a-z]?$/.test(last)) { number = numberKey(last); words.pop(); }
   const found = [];
   for (const c of cards) {
     if (number !== null && numberKey(c.localId) !== number) continue;
     if (words.every(w => c.key.includes(w))) found.push(c);
   }
-  return found.sort((a, b) => a.age - b.age).slice(0, limit); // das coleções mais novas para as mais antigas
+  // com o total impresso ("132/128"), fica só a coleção certa, se houver alguma
+  const exact = number !== null && of ? found.filter(c => c.official === Number(of)) : [];
+  return (exact.length ? exact : found).sort((a, b) => a.age - b.age).slice(0, limit); // das coleções mais novas para as mais antigas
 }
 
 const details = new Map();

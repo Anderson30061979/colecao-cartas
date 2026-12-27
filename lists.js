@@ -1,5 +1,5 @@
 // Conclusão das coleções e listas de faltantes e repetidas para compartilhar.
-import { el, count, total } from './ui.js';
+import { el, count, spares } from './ui.js';
 import { loadCatalog } from './catalog.js';
 
 const percent = (n, of) => (of ? Math.floor(n / of * 100) : 0); // arredonda para baixo: 100% só com a coleção completa
@@ -20,8 +20,7 @@ export function missing(set, byCard, special = true) {
   return set.cards.filter(c => !byCard.has(c.id) && (special || !set.official || isBase(c, set)));
 }
 export function repeated(set, byCard) {
-  return set.cards.map(c => ({ card: c, list: byCard.get(c.id) ?? [] })).filter(x => total(x.list) > 1)
-    .map(({ card, list }) => ({ card, spare: total(list) - 1, langs: [...new Set(list.map(i => i.language.toUpperCase()))] }));
+  return set.cards.flatMap(card => spares(byCard.get(card.id) ?? []).map(({ language, spare }) => ({ card, spare, language: language.toUpperCase() })));
 }
 
 // Texto no formato do WhatsApp: *negrito* e uma carta por linha, sem valores nem observações.
@@ -35,7 +34,7 @@ export function listText(kind, set, byCard, special) {
   const list = repeated(set, byCard);
   return list.length
     ? [`*${set.name}*`, `${count(list.reduce((n, x) => n + x.spare, 0), 'repetida', 'repetidas')} para trocar:`, '',
-      ...list.map(x => `${x.card.localId} ${x.card.name}${x.spare > 1 ? ` (${x.spare})` : ''}${x.langs.join() === 'PT' ? '' : ' ' + x.langs.join('/')}`)].join('\n')
+      ...list.map(x => `${x.card.localId} ${x.card.name}${x.language === 'PT' ? '' : ' ' + x.language}${x.spare > 1 ? ` (${x.spare})` : ''}`)].join('\n')
     : `*${set.name}*\nNenhuma carta repetida.`;
 }
 
@@ -43,7 +42,7 @@ function sheet(kind, set, byCard, special) {
   const cell = v => { const s = String(v); return `"${(/^[=+@-]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`; };
   const rows = kind === 'missing'
     ? [['Coleção', 'Número', 'Carta'], ...missing(set, byCard, special).map(c => [set.name, c.localId, c.name])]
-    : [['Coleção', 'Número', 'Carta', 'Sobrando', 'Idiomas'], ...repeated(set, byCard).map(x => [set.name, x.card.localId, x.card.name, x.spare, x.langs.join('/')])];
+    : [['Coleção', 'Número', 'Carta', 'Sobrando', 'Idioma'], ...repeated(set, byCard).map(x => [set.name, x.card.localId, x.card.name, x.spare, x.language])];
   return '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n'); // BOM e ponto e vírgula: abre certo no Excel em português
 }
 

@@ -238,3 +238,22 @@ export async function identify(photo, lang, { setId = '', limit = 6, frame = { x
   const best = list.slice(0, limit);
   return { cards: best.map(s => s.card), scores: best.map(s => s.score), read: { top, left, right, wide, numbers: seen.numbers } };
 }
+
+// Idioma do texto impresso: 'pt', 'en' ou null quando não dá para saber (japonês inclusive).
+const HINTS = {
+  pt: /\b(fraqueza|resist[eê]ncia|recuo|evolui|dano|deste|seu|sua|oponente|durante|baralho|carta|cartas|voc[eê]|est[aá]gio|b[aá]sico|cada|ilustra[cç][aã]o|m[aã]o|jogue|moeda|cause)\b/g,
+  en: /\b(weakness|resistance|retreat|evolves|damage|this|your|opponent|during|deck|card|cards|you|stage|basic|each|illus|hand|flip|coin|does|the|from|with)\b/g
+};
+export function languageOf(text) {
+  const t = text.toLowerCase();
+  const n = k => new Set(t.match(HINTS[k]) ?? []).size;
+  const pt = n('pt'), en = n('en');
+  return pt >= en + 2 ? 'pt' : en >= pt + 2 ? 'en' : null;
+}
+export async function printedLanguage(photo, frame = { x: 0, y: 0, w: 1, h: 1 }) {
+  const worker = await loadReader();
+  await worker.setParameters({ tessedit_pageseg_mode: '6' });
+  const { x, y, w, h } = { x: frame.x * photo.width, y: frame.y * photo.height, w: frame.w * photo.width, h: frame.h * photo.height };
+  const lower = strip(cut(photo, x, y, w, h), 0, 0.5, 1, 0.47, 1400);
+  return languageOf((await worker.recognize(lower)).data.text);
+}

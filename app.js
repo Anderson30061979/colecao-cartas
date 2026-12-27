@@ -1,10 +1,12 @@
 import { store, isLocal } from './store.js';
-import { el, picture, options, total, count, toItem, LANGS, VARIANTS } from './ui.js';
+import { el, picture, options, total, count, spares, toItem, LANGS, VARIANTS } from './ui.js';
 import { listsView } from './lists.js';
+import { stockQuery, stockMatch, byLanguage, languageText } from './stock.js';
 import { tradeView, addToTrade, receiveCard, clearTrade } from './trade.js';
 import { friendsView } from './friends.js';
 import { profileView } from './profile.js';
 import { approveView, isPending } from './approve.js';
+import { toWest, toJapan } from './japan30.js';
 import { loadCatalog, searchCards, cardDetails, guessVariant, referencePrices, plain } from './catalog.js';
 import { CONDITIONS, CHECKS, FACTORS, worst, exchange, estimate, range, rateText, brl, signed, sumWorth, worthAll } from './value.js';
 
@@ -13,7 +15,7 @@ let items = [];
 let byCard = new Map();
 let offline = false;
 let values = new Map(); // id do item -> valor estimado
-const ui = { text: '', set: '', only: '', lang: 'pt', find: '', openSet: '', photoSet: '', rich: false };
+const ui = { text: '', set: '', only: '', owned: '', lang: 'pt', find: '', openSet: '', photoSet: '', rich: false };
 
 let toastTimer;
 function toast(text) {
@@ -60,21 +62,51 @@ async function addOne(card) {
   return save(() => store.change(toItem(card, ui.lang, guessVariant(details)), 1));
 }
 
+// Passa uma cópia para outra identificação (idioma ou carta japonesa). Nunca perde cópias: soma antes de retirar.
+function moveOne(it, changes) {
+  const target = { ...it, ...changes };
+  const twin = list => list.find(i => ['card_id', 'language', 'variant', 'condition'].every(k => i[k] === target[k]));
+  const there = twin(items);
+  return save(async () => {
+    // única cópia: muda a linha inteira e mantém preço, observações e "para troca"
+    if (it.quantity === 1 && !there && !changes.card_id) return store.update(it.id, changes);
+    await store.change(target, 1);
+    if (it.quantity === 1 && (it.notes || it.price_br != null || it.trade_qty)) { // a linha antiga vai sumir: leva o que foi digitado
+      const row = twin((await store.list()).items);
+      await store.update(row.id, { notes: row.notes || it.notes, price_br: row.price_br ?? it.price_br, trade_qty: Math.min(row.quantity, row.trade_qty + it.trade_qty) });
+    }
+    try { await store.change(it, -1); } catch (e) { await store.change(target, -1).catch(() => {}); throw e; }
+  }, `1 cópia passou para ${LANGS[target.language].toLowerCase()}.`);
+}
+
+// Cartas do catálogo por código, para a consulta entender "132/128" e nomes em outro idioma.
+let known = null;
+async function loadKnown() {
+  const ja = items.some(i => i.catalog === 'ja');
+  const parts = await Promise.all([loadCatalog('pt'), ja ? loadCatalog('ja') : null].map(p => p?.catch?.(() => null) ?? p));
+  known = new Map(parts.filter(Boolean).flatMap(p => p.cards).map(c => [c.id, c]));
+}
+
 /* ---------- Coleção ---------- */
 function collectionView() {
   const sets = [...new Map(items.map(i => [i.set_id, i.set_name]))].sort((a, b) => a[1].localeCompare(b[1], 'pt'));
   if (!sets.some(s => s[0] === ui.set)) ui.set = '';
-  const results = el('div');
+  const results = el('div'), answer = el('p', { className: 'answer', role: 'status' }), overview = el('div');
   const draw = () => {
-    const words = plain(ui.text).split(/\s+/).filter(Boolean);
-    const cards = [...byCard.values()].filter(list => {
-      const key = plain(`${list[0].name} ${list[0].local_id} ${list[0].set_name}`);
-      return words.every(w => key.includes(w)) && (!ui.set || list[0].set_id === ui.set) &&
-        (ui.only !== 'dup' || total(list) > 1) && (ui.only !== 'trade' || total(list, 'trade_qty') > 0);
-    }).sort((a, b) => (ui.rich ? cardValue(b) - cardValue(a) : 0) || a[0].set_name.localeCompare(b[0].set_name, 'pt') || a[0].local_id.localeCompare(b[0].local_id, 'pt', { numeric: true }));
+    const query = stockQuery(ui.text);
+    const language = query.language || ui.owned;
+    overview.hidden = Boolean(ui.text.trim()); // na consulta, a resposta vem primeiro
+    const cards = [...byCard.values()].map(list => (language ? list.filter(i => i.language === language) : list)).filter(list =>
+      list.length && stockMatch(list, query, known) && (!ui.set || list[0].set_id === ui.set) &&
+        (ui.only !== 'dup' || spares(list).length) && (ui.only !== 'trade' || total(list, 'trade_qty') > 0)
+    ).sort((a, b) => (ui.rich ? cardValue(b) - cardValue(a) : 0) || a[0].set_name.localeCompare(b[0].set_name, 'pt') || a[0].local_id.localeCompare(b[0].local_id, 'pt', { numeric: true }));
     results.replaceChildren(cards.length
       ? el('div', { className: 'grid' }, cards.map(ownedCard))
-      : el('p', { className: 'empty' }, 'Nenhuma carta com esses filtros.'));
+      : el('div', { className: 'empty' }, el('p', {}, ui.text.trim() ? 'Nenhuma carta do estoque com esta busca e estes filtros.' : 'Nenhuma carta com esses filtros.'),
+        ui.text.trim() ? el('button', { onclick: () => { ui.find = [...query.words, ...query.numbers.map(n => n.word)].join(' '); if (query.language) ui.lang = query.language; location.hash = 'adicionar'; } }, 'Procurar no catálogo') : ''));
+    const found = cards.flat();
+    answer.textContent = cards.length && (ui.text.trim() || language) ? `${count(total(found), 'cópia', 'cópias')}: ${languageText(found)}.` : '';
+    answer.hidden = !answer.textContent;
   };
   if (!items.length) {
     return [el('div', { className: 'empty' }, el('h2', {}, 'Nenhuma carta ainda'),
@@ -82,21 +114,24 @@ function collectionView() {
       el('button', { className: 'primary', onclick: () => { location.hash = 'adicionar'; } }, 'Adicionar cartas'))];
   }
   const chip = (value, text) => el('button', { 'aria-pressed': String(ui.only === value), onclick: () => { ui.only = ui.only === value ? '' : value; render(); } }, text);
+  const speak = ([k, v]) => el('button', { 'aria-pressed': String(ui.owned === k), onclick: () => { ui.owned = ui.owned === k ? '' : k; render(); } }, v);
   draw();
+  if (!known) loadKnown().then(() => { if (results.isConnected) draw(); });
   const money = el('section', { className: 'money' });
   showTotal(money, draw);
-  return [
+  overview.append(
     money,
     el('div', { className: 'totals' },
       el('div', {}, el('b', {}, total(items).toLocaleString('pt-BR')), el('span', {}, 'cartas')),
       el('div', {}, el('b', {}, byCard.size.toLocaleString('pt-BR')), el('span', {}, 'diferentes')),
-      el('div', {}, el('b', {}, total(items, 'trade_qty').toLocaleString('pt-BR')), el('span', {}, 'para troca'))),
-    el('div', { className: 'bar' },
-      el('input', { id: 'filter', type: 'search', placeholder: 'Buscar na coleção', ariaLabel: 'Buscar na coleção', value: ui.text, oninput: e => { ui.text = e.target.value; draw(); } }),
+      el('div', {}, el('b', {}, total(items, 'trade_qty').toLocaleString('pt-BR')), el('span', {}, 'para troca'))));
+  return [
+    el('div', { className: 'bar stock' },
+      el('input', { id: 'filter', type: 'search', placeholder: 'Temos esta carta? Ex.: 132/128 ou Articuno', ariaLabel: 'Consultar o estoque por nome ou número', value: ui.text, oninput: e => { ui.text = e.target.value; draw(); } }),
       el('select', { ariaLabel: 'Coleção', onchange: e => { ui.set = e.target.value; draw(); } }, el('option', { value: '' }, 'Todas as coleções'), sets.map(([id, n]) => el('option', { value: id, selected: id === ui.set }, n))),
-      el('div', { className: 'chips' }, chip('dup', 'Repetidas'), chip('trade', 'Para troca'),
+      el('div', { className: 'chips' }, Object.entries(LANGS).map(speak), chip('dup', 'Repetidas'), chip('trade', 'Para troca'),
         el('button', { 'aria-pressed': String(ui.rich), onclick: () => { ui.rich = !ui.rich; render(); } }, 'Mais valiosas'))),
-    results
+    answer, overview, results
   ];
 }
 
@@ -153,13 +188,13 @@ async function showTotal(box, redraw) {
 function ownedCard(list) {
   const c = list[0];
   const trade = total(list, 'trade_qty');
-  const langs = [...new Set(list.map(i => i.language.toUpperCase()))].join(', ');
   return el('div', { className: 'item' },
     el('button', { className: 'face', onclick: () => openCard(fromItem(c)) },
       picture(c), el('span', { className: 'qty' }, `${total(list)}×`),
       el('div', { className: 'name' }, c.name),
       el('div', { className: 'meta' }, `${c.set_name}, nº ${c.local_id}`),
-      el('div', { className: 'meta' }, langs + (trade ? `, ${trade} para troca` : '')),
+      el('div', { className: 'langs' }, byLanguage(list).map(([k, n]) => el('b', {}, `${k.toUpperCase()} ${n}`))),
+      trade ? el('div', { className: 'meta' }, `${trade} para troca`) : '',
       list.every(i => values.has(i.id)) && cardValue(list) ? el('div', { className: 'worth' }, range(sumRange(list))) : ''));
 }
 function sumRange(list) {
@@ -192,7 +227,7 @@ function addView() {
   return [
     ui.openSet ? '' : el('div', { className: 'bar' },
       el('input', { id: 'find', type: 'search', placeholder: 'Nome, número ou coleção', ariaLabel: 'Buscar no catálogo', value: ui.find, oninput: e => { ui.find = e.target.value; draw(); } }),
-      el('div', { className: 'chips', role: 'group', ariaLabel: 'Idioma impresso na carta' }, Object.entries(LANGS).map(langChip))),
+      el('div', { className: 'chips', role: 'group', ariaLabel: 'Idioma impresso na carta' }, el('span', { className: 'meta' }, 'Idioma impresso na carta:'), Object.entries(LANGS).map(langChip))),
     body
   ];
 }
@@ -220,23 +255,26 @@ function pickCard(c, showSet) {
   const box = el('div', { className: 'item' });
   const draw = () => {
     const list = byCard.get(c.id) ?? [];
-    const n = total(list);
-    const minus = () => list.length === 1 ? act(() => save(() => store.change(list[0], -1))) : openCard(c, draw);
+    const here = list.filter(i => i.language === ui.lang); // o + e o − valem para o idioma escolhido no alto
+    const others = list.filter(i => i.language !== ui.lang);
+    const n = total(here);
+    const minus = () => here.length === 1 ? act(() => save(() => store.change(here[0], -1))) : openCard(c, draw);
     const act = async fn => {
       box.querySelectorAll('.step button').forEach(b => { b.disabled = true; });
       await fn();
       draw();
       updateProgress();
     };
-    box.className = 'item' + (n || showSet ? '' : ' none');
+    box.className = 'item' + (list.length || showSet ? '' : ' none');
     box.replaceChildren(
       el('button', { className: 'face', onclick: () => openCard(c, draw) }, picture(c),
         el('div', { className: 'name' }, c.name),
         el('div', { className: 'meta' }, showSet ? `${c.setName}, nº ${c.localId}` : `nº ${c.localId}`)),
+      others.length ? el('div', { className: 'langs' }, el('b', {}, `Também ${languageText(others)}`)) : '',
       el('div', { className: 'step' },
-        el('button', { ariaLabel: `Retirar ${c.name} ${c.localId}`, disabled: !n || offline, onclick: minus }, '−'),
-        el('span', {}, String(n)),
-        el('button', { ariaLabel: `Adicionar ${c.name} ${c.localId}`, disabled: offline, onclick: () => act(() => addOne(c)) }, '+')));
+        el('button', { ariaLabel: `Retirar ${c.name} ${c.localId} em ${LANGS[ui.lang].toLowerCase()}`, disabled: !n || offline, onclick: minus }, '−'),
+        el('span', {}, `${n} ${ui.lang.toUpperCase()}`),
+        el('button', { ariaLabel: `Adicionar ${c.name} ${c.localId} em ${LANGS[ui.lang].toLowerCase()}`, disabled: offline, onclick: () => act(() => addOne(c)) }, '+')));
   };
   draw();
   return box;
@@ -256,16 +294,22 @@ dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close();
 function openCard(c, onClose) {
   afterClose = onClose ?? null;
   const prices = el('div', { className: 'prices' }, el('p', { className: 'meta' }, 'Buscando preços...'));
-  const versions = el('div');
-  let details = null, rates = null;
-  const draw = () => versions.replaceChildren(...(byCard.get(c.id) ?? []).map(it => versionForm(it, draw, details, rates)));
+  const versions = el('div'), tongues = el('div', { className: 'tongues' }), twin = el('div');
+  let details = null, rates = null, japan = null;
+  const draw = () => {
+    const list = byCard.get(c.id) ?? [];
+    tongues.replaceChildren(...languageRows(c, list, () => details, draw));
+    versions.replaceChildren(...list.map(it => versionForm(it, draw, details, rates, japan)));
+  };
+  showTwin(c, twin, card => { japan = card; if (byCard.get(c.id)?.some(i => i.language === 'ja')) draw(); });
   draw();
   dialog.replaceChildren(
     el('button', { className: 'close', onclick: () => dialog.close() }, 'Fechar'),
     el('div', { className: 'top' }, picture(c, 'high'),
       el('div', {}, el('h2', {}, c.name), el('p', { className: 'meta' }, `${c.setName}, nº ${c.localId}`))),
     prices,
-    el('h3', {}, 'No estoque'), versions,
+    el('h3', {}, 'Quantas vocês têm'), tongues, twin,
+    el('h3', {}, 'Detalhes de cada versão'), versions,
     el('button', {
       className: 'primary', style: 'margin-top:12px;width:100%', disabled: offline,
       onclick: async e => {
@@ -280,13 +324,13 @@ function openCard(c, onClose) {
         e.target.disabled = false;
         draw();
       }
-    }, byCard.has(c.id) ? 'Adicionar outra versão' : 'Adicionar ao estoque'),
+    }, byCard.has(c.id) ? 'Adicionar outro acabamento ou conservação' : 'Adicionar ao estoque'),
     el('button', { style: 'margin-top:8px;width:100%', onclick: async () => {
       await receiveCard(c, /adicionar|foto/.test(location.hash) ? ui.lang : byCard.get(c.id)?.[0]?.language ?? c.catalog);
       dialog.close();
       location.hash = 'troca';
     } }, 'Receber esta carta em uma troca'));
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal(); // já aberta quando se passa da carta ocidental para a japonesa
   dialog.scrollTop = 0;
   Promise.all([cardDetails(c.id, c.catalog), exchange()]).then(([d, r]) => {
     details = d;
@@ -305,9 +349,43 @@ function openCard(c, onClose) {
   }).catch(() => prices.replaceChildren(el('p', { className: 'meta' }, 'Não foi possível buscar os preços.')));
 }
 
-function versionForm(it, redraw, details, rates) {
+// Uma linha por idioma, com − e +. A carta japonesa tem outro código, por isso não aparece junto das ocidentais.
+function languageRows(c, list, details, redraw) {
+  const shown = Object.keys(LANGS).filter(k => (c.catalog === 'ja' ? k === 'ja' : k !== 'ja') || list.some(i => i.language === k));
+  return shown.map(k => {
+    const rows = list.filter(i => i.language === k);
+    const act = change => async e => {
+      e.currentTarget.closest('.tongues').querySelectorAll('button').forEach(b => { b.disabled = true; });
+      await save(change);
+      redraw();
+    };
+    const many = () => toast('Há mais de uma versão neste idioma. Ajuste a quantidade da versão certa, abaixo.');
+    const step = delta => (rows.length > 1 ? many : act(() => store.change(rows[0] ?? toItem(c, k, guessVariant(details())), delta)));
+    return el('div', { className: 'tongue' }, el('b', {}, LANGS[k]),
+      el('div', { className: 'step' },
+        el('button', { ariaLabel: `Retirar uma em ${LANGS[k].toLowerCase()}`, disabled: !rows.length || offline, onclick: step(-1) }, '−'),
+        el('span', {}, String(total(rows))),
+        el('button', { ariaLabel: `Adicionar uma em ${LANGS[k].toLowerCase()}`, disabled: offline, onclick: step(1) }, '+')));
+  });
+}
+
+// Nas cartas de 30 anos, mostra o número da mesma arte do outro lado: 132/128 aqui é 107/103 no Japão.
+async function showTwin(c, box, found) {
+  const id = c.catalog === 'ja' ? toWest.get(c.id) : toJapan.get(c.id);
+  if (!id) return;
+  try {
+    const card = (await loadCatalog(c.catalog === 'ja' ? 'pt' : 'ja')).cards.find(x => x.id === id);
+    if (!card) return;
+    const number = `${card.localId}${card.official && /^\d+$/.test(card.localId) ? '/' + String(card.official).padStart(3, '0') : ''}`;
+    const have = total(byCard.get(id) ?? []);
+    box.replaceChildren(el('p', { className: 'meta' }, `A mesma arte ${c.catalog === 'ja' ? 'em português e inglês' : 'em japonês'} é a nº ${number}. ${have ? `Vocês têm ${have}.` : 'Vocês não têm.'}${c.catalog === 'ja' && /\/pt\//.test(c.image ?? '') ? ' A imagem mostrada é da versão em português.' : ''}`),
+      el('button', { onclick: () => openCard(card, afterClose) }, c.catalog === 'ja' ? 'Ver a carta ocidental' : 'Ver a carta japonesa'));
+    if (card.catalog === 'ja') found(card);
+  } catch { /* sem catálogo: segue sem a comparação */ }
+}
+
+function versionForm(it, redraw, details, rates, japan) {
   const field = (text, control, wide) => el('label', { className: wide ? 'wide' : '' }, text, control);
-  const language = el('select', {}, options(LANGS, it.language));
   const variant = el('select', {}, options(VARIANTS, it.variant));
   const condition = el('select', {}, options(CONDITIONS, it.condition));
   const quantity = el('input', { type: 'number', inputMode: 'numeric', min: 1, max: 9999, step: 1, required: true, value: it.quantity });
@@ -329,19 +407,25 @@ function versionForm(it, redraw, details, rates) {
   for (const f of [variant, condition, priceBr]) f.addEventListener('input', () => showValue(details, rates));
   const guide = conditionGuide(k => { condition.value = k; showValue(details, rates); });
   showValue(details, rates);
+  const move = (text, changes) => el('button', { type: 'button', disabled: offline, onclick: async e => { e.currentTarget.disabled = true; await moveOne(it, changes); redraw(); } }, text);
+  const moves = it.catalog === 'ja' ? [] : ['pt', 'en'].filter(k => k !== it.language).map(k => move(`1 para ${LANGS[k].toLowerCase()}`, { language: k }));
+  // cadastrada como japonesa no código ocidental: oferece o código japonês certo
+  if (it.language === 'ja' && it.catalog !== 'ja' && japan) moves.push(move(`1 para a carta japonesa nº ${japan.localId}`, toItem(japan, 'ja', it.variant, it.condition)));
   let sure = false;
   const form = el('form', {
     className: 'version',
     onsubmit: async e => {
       e.preventDefault();
       const ok = await save(() => store.update(it.id, {
-        language: language.value, variant: variant.value, condition: condition.value,
+        variant: variant.value, condition: condition.value,
         quantity: Number(quantity.value), trade_qty: Number(trade.value), price_br: priceBr.value === '' ? null : Number(priceBr.value), notes: notes.value.trim()
       }), 'Alterações salvas.');
       if (ok) redraw();
     }
   },
-  field('Idioma', language), field('Acabamento', variant), field('Conservação', condition), field('Quantidade', quantity),
+  el('p', { className: 'wide' }, el('b', {}, `${LANGS[it.language]}: ${count(it.quantity, 'cópia', 'cópias')}`)),
+  moves.length ? el('div', { className: 'wide chips' }, el('span', { className: 'meta' }, 'Idioma errado? Passe uma cópia por vez:'), moves) : '',
+  field('Acabamento', variant), field('Conservação', condition), field('Quantidade', quantity),
   field('Para troca', trade), field('Preço no Brasil (R$)', priceBr), value, guide, field('Observações', notes, true),
   el('div', { className: 'actions wide' },
     el('button', {
@@ -403,14 +487,21 @@ function photoView() {
     results.replaceChildren();
     status.textContent = 'Lendo a carta... A primeira vez demora mais, porque baixa o leitor.';
     try {
-      const { identify } = await import('./photo.js');
+      const { identify, printedLanguage } = await import('./photo.js');
       const found = await identify(photo, ui.lang, { setId: ui.photoSet, frame });
       if (mine !== shot) return;
       status.textContent = found.cards.length ? 'Valores para carta em bom estado. Toque na carta certa para definir o estado e guardar.' : 'Não consegui reconhecer. Aproxime, evite reflexo ou escolha a coleção acima.';
-      results.replaceChildren(
+      const hint = el('div');
+      results.replaceChildren(hint,
         found.cards.length ? el('div', { className: 'grid' }, found.cards.map(c => withValue(c, pickCard(c, true)))) : '',
         el('button', { style: 'margin-top:16px', onclick: () => { location.hash = 'adicionar'; } }, 'Procurar pelo nome'));
       results.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      // As versões em português e em inglês têm o mesmo número: confere o texto e avisa antes de guardar no idioma errado.
+      const printed = found.cards.length && ui.lang !== 'ja' ? await printedLanguage(photo, frame) : null;
+      if (mine === shot && printed && printed !== ui.lang) {
+        hint.replaceChildren(el('div', { className: 'warn' }, `O texto parece estar em ${LANGS[printed].toLowerCase()}, mas o idioma escolhido é ${LANGS[ui.lang].toLowerCase()}. `,
+          el('button', { onclick: () => { ui.lang = printed; ui.photoSet = ''; langs(); find(photo, frame); } }, `Usar ${LANGS[printed].toLowerCase()}`)));
+      }
     } catch {
       if (mine === shot) status.textContent = 'Não foi possível ler a carta. Verifique a conexão e tente de novo.';
     } finally { snap.disabled = !stream; }
@@ -441,6 +532,10 @@ function photoView() {
       crop(img, img.width, img.height, (img.width - w) / 2, (img.height - h) / 2, w, h, 1);
     } catch { status.textContent = 'Não foi possível abrir esta imagem.'; }
   } });
+  const chips = el('div', { className: 'chips', role: 'group', ariaLabel: 'Idioma impresso na carta' });
+  const langs = () => chips.replaceChildren(el('span', { className: 'meta' }, 'Idioma impresso na carta:'),
+    ...Object.entries(LANGS).map(([k, v]) => el('button', { 'aria-pressed': String(ui.lang === k), onclick: () => { ui.lang = k; ui.photoSet = ''; render(); } }, v)));
+  langs();
   const asked = shot;
   (navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1440 } } }) ?? Promise.reject())
     .then(s => {
@@ -453,8 +548,7 @@ function photoView() {
     })
     .catch(() => { if (asked !== shot) return; cam.hidden = true; status.textContent = 'Câmera indisponível. Escolha uma foto em que a carta ocupe toda a imagem.'; });
   return [
-    el('div', { className: 'bar' }, setPick, el('div', { className: 'chips', role: 'group', ariaLabel: 'Idioma impresso na carta' },
-      Object.entries(LANGS).map(([k, v]) => el('button', { 'aria-pressed': String(ui.lang === k), onclick: () => { ui.lang = k; ui.photoSet = ''; render(); } }, v)))),
+    el('div', { className: 'bar' }, setPick, chips),
     cam, el('div', { className: 'shoot' }, snap, el('button', { onclick: () => file.click() }, 'Escolher foto'), file),
     status, results
   ];

@@ -55,9 +55,10 @@ export const valueGap = (a, b) => Math.max(...['eu', 'us'].map(k => Math.abs(a[k
 export function suggest(items, values, trade, received, given) {
   const goal = { eu: received.eu - given.eu, us: received.us - given.us };
   if (!(goal.eu > 0 && goal.us > 0)) return { singles: [], combos: [] };
-  const copies = new Map();
-  for (const i of items) copies.set(i.card_id, (copies.get(i.card_id) ?? 0) + i.quantity);
-  for (const l of trade.give) copies.set(l.card_id, (copies.get(l.card_id) ?? 0) - l.qty);
+  const copies = new Map(); // por carta e idioma
+  const cardLang = i => `${i.card_id}|${i.language}`;
+  for (const i of items) copies.set(cardLang(i), (copies.get(cardLang(i)) ?? 0) + i.quantity);
+  for (const l of trade.give) copies.set(cardLang(l), (copies.get(cardLang(l)) ?? 0) - l.qty);
   const distance = (eu, us) => valueGap(goal, { eu, us });
   const pool = [];
   for (const item of items) {
@@ -67,7 +68,7 @@ export function suggest(items, values, trade, received, given) {
     const free = item.quantity - used;
     if (free < 1) continue;
     const marked = Math.max(item.trade_qty - used, 0);
-    const spare = Math.min(free, copies.get(item.card_id) - 1);
+    const spare = Math.min(free, copies.get(cardLang(item)) - 1);
     pool.push({ item, v, group: marked ? 0 : spare > 0 ? 1 : 2, room: Math.max(Math.min(marked, free), spare), off: distance(v.eu, v.us) });
   }
   const singles = pool.filter(p => p.off <= NEAR).sort((a, b) => a.group - b.group || a.off - b.off).slice(0, 8);
@@ -79,7 +80,7 @@ export function suggest(items, values, trade, received, given) {
   const tryCombo = list => {
     for (const p of list) if (list.filter(x => x === p).length > p.room) return;
     const perCard = new Map(); // versões diferentes da mesma carta também não podem zerar a carta
-    for (const p of list) if (p.group) perCard.set(p.item.card_id, (perCard.get(p.item.card_id) ?? 0) + 1);
+    for (const p of list) if (p.group) perCard.set(cardLang(p.item), (perCard.get(cardLang(p.item)) ?? 0) + 1);
     for (const [id, n] of perCard) if (n >= copies.get(id)) return;
     const off = distance(list.reduce((t, p) => t + p.v.eu, 0), list.reduce((t, p) => t + p.v.us, 0));
     if (off <= FAIR) combos.push({ list, off, group: Math.max(...list.map(p => p.group)) });
@@ -187,7 +188,7 @@ export function tradeView(app) {
     const { singles, combos } = suggest(app.items(), values, draft, receive, give);
     const { verdict: [, tone] } = compare(give, receive);
     if (draft.give.length && tone !== 'good') return ideas.replaceChildren();
-    const why = p => (p.group === 0 ? 'marcada para troca' : p.group === 1 ? 'repetida' : 'cópia única');
+    const why = p => (p.group === 0 ? 'marcada para troca' : p.group === 1 ? 'repetida' : `cópia única em ${LANGS[p.item.language].toLowerCase()}`);
     const side = list => {
       const eu = sumOf(list, 'eu') - (receive.eu - give.eu), us = sumOf(list, 'us') - (receive.us - give.us);
       return eu > 0 && us > 0 ? ': vocês dariam mais' : eu < 0 && us < 0 ? ': vocês receberiam mais' : '';

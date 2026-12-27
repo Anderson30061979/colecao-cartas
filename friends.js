@@ -1,5 +1,5 @@
 // Amigos: apelido de treinador, trocas possíveis e troca de senha.
-import { el, picture, count, total, toItem, LANGS } from './ui.js';
+import { el, picture, count, spares, toItem, LANGS } from './ui.js';
 import { loadCatalog } from './catalog.js';
 import { loadCities, cityPicker, nearness } from './cities.js';
 import { worthAll, range, PARENT_LIMIT } from './value.js';
@@ -16,7 +16,8 @@ export function fromCatalog(rows, cards) {
 export function crossing(theirSpare, wanted, byCard) {
   const started = new Set([...byCard.values()].map(l => l[0].set_id));
   const get = theirSpare.filter(c => !byCard.has(c.card_id) && started.has(c.set_id));
-  const give = wanted.map(id => byCard.get(id)).filter(l => l && total(l) > 1)
+  const give = wanted.map(id => byCard.get(id)).filter(Boolean)
+    .map(l => { const langs = spares(l).map(s => s.language); return l.filter(i => langs.includes(i.language)); }).filter(l => l.length)
     .map(l => [...l].sort((a, b) => (b.trade_qty > 0) - (a.trade_qty > 0) || b.quantity - a.quantity)[0])
     .map(own => ({ ...own, own, price_br: null })); // compara pelo preço internacional, igual para os dois lados
   return { get, give };

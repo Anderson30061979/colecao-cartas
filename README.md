@@ -15,7 +15,7 @@ Aplicativo web para celular e computador: estoque da coleção, busca no catálo
 1. Crie uma conta em https://supabase.com e um projeto novo. Escolha a região de São Paulo.
 2. Em **SQL Editor**, cole e rode o conteúdo de `supabase/schema.sql` e, depois, o de `supabase/etapa3.sql`.
 3. Em **Authentication > Users**, crie só o seu login, com e-mail e senha.
-4. De volta ao **SQL Editor**, rode `supabase/members.sql`, `supabase/amigos.sql`, `supabase/cadastro.sql` e `supabase/apelido.sql`, nesta ordem. O resultado de `amigos.sql` mostra o seu e-mail como administrador: confira. Cada arquivo roda uma única vez.
+4. De volta ao **SQL Editor**, rode `supabase/members.sql`, `supabase/amigos.sql`, `supabase/cadastro.sql`, `supabase/apelido.sql` e `supabase/repetidas.sql`, nesta ordem. O resultado de `amigos.sql` mostra o seu e-mail como administrador: confira. Cada arquivo roda uma única vez.
 5. Em **Authentication > Sign In / Providers**, ligue **Allow new users to sign up** e, no provedor **Email**, desligue **Confirm email**. O e-mail embutido do Supabase só entrega para a equipe do projeto, então a confirmação travaria o cadastro. Quem protege os dados é a aprovação.
 6. Nas configurações do projeto, em **API Keys**, copie o endereço do projeto e a chave **publishable** para `config.js`. Nunca use a chave **secret** nem a **service_role**.
 
@@ -36,8 +36,14 @@ Na pasta do projeto: `python -m http.server 8000`, e abra http://localhost:8000.
 - Na troca, as sugestões do estoque são cartas com diferença de até 25% nos dois mercados: primeiro as marcadas para troca, depois as repetidas e, por último, as de cópia única. As combinações somam duas ou três cartas, com diferença de até 10%, e só usam sobras ou cartas marcadas.
 - Uma vez por dia de uso, o valor total e o preço de cada carta são gravados, com o câmbio usado.
 
+## Consulta e idioma
+- Na aba Coleção, a busca aceita nome, número, "132/128" e idioma, como "articuno inglês", e responde quantas cópias há em cada idioma.
+- Português e inglês usam a mesma numeração e ficam na mesma carta, com quantidade separada por idioma. Ao abrir a carta, cada idioma tem o seu − e +, e "1 para inglês" passa uma cópia gravada no idioma errado.
+- As cartas japonesas têm coleções e números próprios. Nos 30 anos, a coleção japonesa (M6a) vai até 103 e a ocidental até 128: a 132/128 é a 107/103 no Japão. O arquivo `japan30.js` liga as duas numerações.
+- Na foto, o aplicativo lê o texto da carta e avisa se ele parecer estar em outro idioma.
+
 ## Listas
-A aba Listas mostra o percentual de cada coleção iniciada e gera as listas de faltantes e de repetidas, por coleção, para enviar no WhatsApp, copiar ou baixar como planilha. As listas não incluem valores nem observações. O percentual conta cartas diferentes, em qualquer idioma ou acabamento.
+A aba Listas mostra o percentual de cada coleção iniciada e gera as listas de faltantes e de repetidas, por coleção, para enviar no WhatsApp, copiar ou baixar como planilha. Uma carta é repetida quando há mais de uma cópia no mesmo idioma: uma em português e uma em inglês não são repetidas. As listas não incluem valores nem observações. O percentual conta cartas diferentes, em qualquer idioma ou acabamento.
 
 As promocionais dos produtos de 30 anos têm numeração própria (MEP 094 a 110) e aparecem como uma coleção à parte.
 
